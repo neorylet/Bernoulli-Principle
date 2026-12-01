@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bernoulli Bench - Venturi tube</title>
+<title>Bernoulli Bench - Venturi, aerofoil, atomiser</title>
 <style>
 /* ============================================================
    1. DESIGN TOKENS  (Charcoal / Oxide, plus a light variant)
@@ -165,9 +165,9 @@ input[type=range]:disabled{opacity:.35;cursor:not-allowed}
       <canvas id="cv"></canvas>
       <div class="ph" id="ph">
         <div class="phcard">
-          <div class="phk" id="ph-k">TAB 2 / 3</div>
-          <div class="pht" id="ph-t">Aerofoil</div>
-          <div class="phd" id="ph-d">Next build: streamlines over a wing, pressure arrows, live lift.</div>
+          <div class="phk" id="ph-k">TAB 3 / 3</div>
+          <div class="pht" id="ph-t">Atomiser - next build</div>
+          <div class="phd" id="ph-d">A jet past a straw pulls liquid up and sprays it.</div>
           <div class="phtags" id="ph-tags"></div>
         </div>
       </div>
@@ -394,11 +394,14 @@ function hexRGB(h){
 }
 
 // Horizontal gradient across the pipe: cool at both ends, hot in the throat.
-function tintGradient(coolHex, hotHex, maxK){
+function tintGradient(coolHex, hotHex, maxK, heatFn, x0, x1){
   var a = hexRGB(coolHex), b = hexRGB(hotHex);
-  var g = ctx.createLinearGradient(G.x0, 0, G.x0 + G.L, 0);
+  var hf = heatFn || heatAt;
+  var gx0 = x0 === undefined ? G.x0 : x0;
+  var gx1 = x1 === undefined ? G.x0 + G.L : x1;
+  var g = ctx.createLinearGradient(gx0, 0, gx1, 0);
   for (var i = 0; i <= 12; i++){
-    var k = heatAt(i / 12) * maxK;
+    var k = clamp(hf(i / 12), 0, 1) * maxK;
     g.addColorStop(i / 12, "rgb(" +
       Math.round(a[0] + (b[0] - a[0]) * k) + "," +
       Math.round(a[1] + (b[1] - a[1]) * k) + "," +
@@ -449,6 +452,13 @@ function tracked(txt, x, y, align, track, col){
   for (i = 0; i < txt.length; i++){ ctx.fillText(txt[i], px, y); px += ws[i] + track; }
 }
 
+function trackedW(txt, track){
+  ctx.font = "600 9px " + SANS;
+  var w = 0;
+  for (var i = 0; i < txt.length; i++) w += ctx.measureText(txt[i]).width + (i < txt.length - 1 ? track : 0);
+  return w;
+}
+
 function kvW(key, val, unit){
   var w = 0;
   ctx.font = "11.5px " + MONO; w += ctx.measureText(val).width;
@@ -474,6 +484,52 @@ function block(lines, x, y, align, vcol){
   for (i = 0; i < lines.length; i++) maxW = Math.max(maxW, kvW(lines[i][0], lines[i][1], lines[i][2]));
   var left = align === "center" ? x - maxW / 2 : align === "right" ? x - maxW : x;
   for (i = 0; i < lines.length; i++) kv(left, y + i * 15, lines[i][0], lines[i][1], lines[i][2], "left", vcol);
+}
+
+function blockPlate(lines, x, y, align, box){
+  var maxW = 0, i, left, top, h, pad = 6;
+  if (box){
+    pad = box.pad == null ? 6 : box.pad;
+    left = box.x; top = box.y - pad; maxW = box.w; h = box.h + pad * 2;
+  } else {
+    for (i = 0; i < lines.length; i++) maxW = Math.max(maxW, kvW(lines[i][0], lines[i][1], lines[i][2]));
+    left = align === "center" ? x - maxW / 2 : align === "right" ? x - maxW : x;
+    top = y - 14; h = lines.length * 15 + 8;
+  }
+  ctx.save();
+  ctx.globalAlpha = 0.72;
+  ctx.fillStyle = C.bg;
+  rr(left - pad, top, maxW + pad * 2, h, 6);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawLegend(x, y, w, h, left, right, mode){
+  if (mode === "wing"){
+    blockPlate(null, 0, 0, "left", { x:x - 6, y:y - 13, w:w, h:h, pad:0 });
+    tracked(left, x + 2, y - 2, "left", 1.1);
+    var bg = ctx.createLinearGradient(x + 36, 0, x + 108, 0);
+    for (var i = 0; i <= 8; i++) bg.addColorStop(i / 8, wingCol(i / 8));
+    ctx.fillStyle = bg; ctx.fillRect(x + 36, y - 6, 72, 5);
+    ctx.strokeStyle = C.hair; ctx.lineWidth = 1; ctx.strokeRect(x + 36.5, y - 5.5, 72, 5);
+    tracked(right, x + 114, y - 2, "left", 1.1);
+    return;
+  }
+  ctx.save();
+  rr(x, y, w, h, 3); ctx.clip();
+  if (mode === "venturi"){
+    var h0 = heatAt(0), h1 = heatAt(THROAT_S);
+    if (h1 < h0) h1 = h0;
+    ctx.fillStyle = tintGradient(C.w2, C.accent, 1, function(k){ return h0 + (h1 - h0) * k; }, x, x + w);
+  } else {
+    ctx.fillStyle = tintGradient(C.w2, C.accent, 1, function(k){ return k; }, x, x + w);
+  }
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  ctx.strokeStyle = C.line; ctx.lineWidth = 1;
+  rr(x, y, w, h, 3); ctx.stroke();
+  tracked(left, x, y + h + 10, "left", 1.1);
+  tracked(right, x + w, y + h + 10, "right", 1.1);
 }
 
 function rr(x, y, w, h, r){
@@ -540,13 +596,16 @@ function drawParticles(){
   ctx.lineCap = "round";
   for (var i = 0; i < parts.length; i++){
     var p = parts[i];
-    var r  = G.R1 * radiusRatio(p.s);
+    var rrR = radiusRatio(p.s);
+    var wide = rrR > 0.9;
+    var r  = G.R1 * rrR;
     var x  = G.x0 + p.s * G.L;
     var y  = G.cy + p.f * r * 0.86;
     var v  = speedAt(p.s);
     var len = clamp(v * 24, 2.0, 16);
-    ctx.globalAlpha = 0.26 + Math.min(0.34, v * 0.05);
-    ctx.lineWidth = 1.5;
+    if (wide) len = Math.min(22, len * 1.4);
+    ctx.globalAlpha = 0.38 + Math.min(0.34, v * 0.05);
+    ctx.lineWidth = wide ? 2 : 1.5;
     ctx.beginPath();
     ctx.moveTo(Math.max(G.x0 + 1, x - len), y);
     ctx.lineTo(x, y);
@@ -709,6 +768,7 @@ function drawVenturi(){
   drawParticles();
   drawTaps();
   drawStations();
+  if (S.labels && G.showG) drawLegend(G.x0, G.gT - 18, 80, 6, "P HIGH", "P LOW", "venturi");
   drawHandle();
 }
 
@@ -986,23 +1046,15 @@ function drawWing(){
   if (S.labels){
     tracked(WSOL.L >= 0 ? "LIFT" : "NET DOWN", lq[0] + 11, lTip + lSgn * 9 + (lSgn > 0 ? 6 : 0), "left", 1.3, C.curve);
     ctx.font = "13px " + MONO; ctx.fillStyle = C.ink; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-    ctx.fillText(fmt(WSOL.L / 1000, 1) + " kN", lq[0] + 11, lq[1] - lLen + 4);
+    ctx.fillText(fmt(WSOL.L / 1000, 1) + " kN", lq[0] + 11, lTip + lSgn * 16 + (lSgn > 0 ? 8 : 0));
   }
 
-  /* free stream + incidence arc */
+  /* incidence arc */
   if (S.labels){
-    var fa = wingMap(-0.72, 0.46), fb = wingMap(-0.50, 0.46);
-    ctx.strokeStyle = C.mut; ctx.lineWidth = 1; ctx.globalAlpha = 0.9;
-    ctx.beginPath(); ctx.moveTo(fa[0], fa[1]); ctx.lineTo(fb[0], fb[1]); ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(fb[0] + 6, fb[1]); ctx.lineTo(fb[0], fb[1] - 3.5); ctx.lineTo(fb[0], fb[1] + 3.5);
-    ctx.closePath(); ctx.fillStyle = C.mut; ctx.fill();
-    ctx.globalAlpha = 1;
-    tracked("V " + fmt(S.wv, 1) + " m/s", fa[0], fa[1] - 12, "left", 1.1);
-
     var rArc = WING.sc * 0.20;
     ctx.strokeStyle = C.mut; ctx.globalAlpha = 0.55; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(le[0], le[1], rArc, -S.wa * Math.PI / 180, 0); ctx.stroke();
+    var aR = S.wa * Math.PI / 180;
+    ctx.beginPath(); ctx.arc(le[0], le[1], rArc, Math.min(-aR, 0), Math.max(-aR, 0)); ctx.stroke();
     ctx.globalAlpha = 1;
     tracked("\u03B1 " + fmt(S.wa, 1) + "\u00B0", le[0] + rArc * 0.52, le[1] + rArc * 0.42, "left", 1.1);
   }
@@ -1013,19 +1065,36 @@ function drawWing(){
 
   /* readouts */
   if (S.labels){
-    tracked("\u03C1 " + fmt(S.wrho, 3) + " kg/m\u00B3 \u00B7 GRAIN DENSITY \u221D \u03C1", G.x0, G.stY - 18, "left", 1.1);
-    block([["\u03C1", fmt(S.wrho, 3), "kg/m\u00B3"],
-           ["V", fmt(S.wv, 1), "m/s"],
-           ["q", fmt(WSOL.q / 1000, 2), "kPa"]], G.x0, G.stY, "left");
-    block([["\u03B1", fmt(S.wa, 1), "\u00B0"],
-           ["c_l", fmt(WSOL.cl, 2), "2-D"],
-           ["C_L", fmt(WSOL.CL, 2), "3-D"]], G.x0 + G.L * 0.5, G.stY, "center");
-    block([["L", fmt(WSOL.L / 1000, 1), "kN"],
-           ["D", fmt(WSOL.D / 1000, 2), "kN"],
-           ["L/D", fmt(WSOL.ld, 0), ""]], G.x0 + G.L, G.stY, "right");
+    var r1 = [["\u03C1", fmt(S.wrho, 3), "kg/m\u00B3"],
+              ["V", fmt(S.wv, 1), "m/s"],
+              ["q", fmt(WSOL.q / 1000, 2), "kPa"]];
+    var r2 = [["\u03B1", fmt(S.wa, 1), "\u00B0"],
+              ["c_l", fmt(WSOL.cl, 2), "2-D"],
+              ["C_L", fmt(WSOL.CL, 2), "3-D"]];
+    var r3 = [["L", fmt(WSOL.L / 1000, 1), "kN"],
+              ["D", fmt(WSOL.D / 1000, 2), "kN"],
+              ["L/D", fmt(WSOL.ld, 0), ""]];
+    blockPlate(r1, G.x0, G.stY, "left"); block(r1, G.x0, G.stY, "left");
+    blockPlate(r2, G.x0 + G.L * 0.5, G.stY, "center"); block(r2, G.x0 + G.L * 0.5, G.stY, "center");
+    blockPlate(r3, G.x0 + G.L, G.stY, "right"); block(r3, G.x0 + G.L, G.stY, "right");
   }
 
   drawCpBand();
+
+  if (S.labels){
+    var lx = G.x0, ly = G.stY - 60;
+    drawLegend(lx, ly, 146, 20, "SLOW", "FAST", "wing");
+    var ax = lx + 2, ay = ly + 30;
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(-S.wa * Math.PI / 180);
+    ctx.strokeStyle = C.mut; ctx.lineWidth = 1; ctx.globalAlpha = 0.9;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(70, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(76, 0); ctx.lineTo(70, -3.5); ctx.lineTo(70, 3.5); ctx.closePath(); ctx.fillStyle = C.mut; ctx.fill();
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    tracked("V " + fmt(S.wv, 1) + " m/s", lx + 2, ly + 22, "left", 1.1);
+  }
   ctx.lineCap = "butt";
 }
 
@@ -1141,6 +1210,8 @@ function configureVenturi(){
   document.getElementById("k3").textContent = "P\u2081 kPa";
   document.getElementById("k4").textContent = "P\u2082 kPa";
   document.getElementById("k5").textContent = "\u0394P kPa";
+  document.getElementById("k3").style.textTransform = "none";
+  document.getElementById("k4").style.textTransform = "none";
   qEl.min = 2;    qEl.max = 25;   qEl.step = 0.5;  qEl.value = S.Q * 1000;
   rhoEl.min = 700; rhoEl.max = 1150; rhoEl.step = 10; rhoEl.value = S.rho;
   r2El.min = 2.8;  r2El.max = 6.9; r2El.step = 0.02; r2El.value = S.r2cm;
@@ -1155,9 +1226,11 @@ function configureWing(){
   document.getElementById("c-k").textContent   = "Circulation";
   document.getElementById("k1").textContent = "V m/s";
   document.getElementById("k2").textContent = "\u03B1 \u00B0";
-  document.getElementById("k3").textContent = "c\u2097 2-D";
-  document.getElementById("k4").textContent = "C\u2097 3-D";
+  document.getElementById("k3").textContent = "c_l 2-D";
+  document.getElementById("k4").textContent = "C_L 3-D";
   document.getElementById("k5").textContent = "L kN";
+  document.getElementById("k3").style.textTransform = "none";
+  document.getElementById("k4").style.textTransform = "none";
   qEl.min = 8;     qEl.max = 90;  qEl.step = 0.5;   qEl.value = S.wv;
   rhoEl.min = -4;  rhoEl.max = 16; rhoEl.step = 0.1; rhoEl.value = S.wa;
   r2El.min = 0.9;  r2El.max = 1.3; r2El.step = 0.005; r2El.value = S.wrho;
@@ -1183,9 +1256,6 @@ r2El.addEventListener("input", function(){
 
 /* ---- tabs ---- */
 var PLACEHOLDER = {
-  wing: { k:"TAB 2 / 3", t:"Aerofoil - next build",
-          d:"Streamlines over a wing, pressure arrows, lift readout.",
-          tags:["streamlines","angle of attack","lift"] },
   spray: { k:"TAB 3 / 3", t:"Atomiser - next build",
            d:"A jet past a straw pulls liquid up and sprays it.",
            tags:["suction","column height","mist"] }
@@ -1255,7 +1325,7 @@ function snapshot(){
     if (!blob) return;
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "venturi-" + Date.now() + ".png";
+    a.download = (S.tab === "wing" ? "aerofoil-" : S.tab === "spray" ? "atomiser-" : "venturi-") + Date.now() + ".png";
     a.click();
     setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
   });
