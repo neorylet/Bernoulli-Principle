@@ -1268,8 +1268,9 @@ function drawTorr(){
   }
 
   /* ---- live jet ---- */
+  var jw = clamp(0.6 + S.hd * 0.26, 1.0, 6.0);
   if (TOR.flow){
-    ctx.strokeStyle = C.ws; ctx.lineWidth = 2; ctx.globalAlpha = 0.30;
+    ctx.strokeStyle = C.ws; ctx.lineWidth = jw; ctx.globalAlpha = 0.30;
     ctx.beginPath();
     for (i = 0; i <= 30; i++){
       q = jetPt(i / 30, TOR.hy);
@@ -1277,7 +1278,7 @@ function drawTorr(){
     }
     ctx.stroke(); ctx.globalAlpha = 1;
 
-    ctx.strokeStyle = C.pt; ctx.lineWidth = 1.6; ctx.lineCap = "round";
+    ctx.strokeStyle = C.pt; ctx.lineWidth = Math.max(1.1, jw * 0.62); ctx.lineCap = "round";
     var N = 26;
     for (i = 0; i < N; i++){
       var a1 = (TAU * 0.55 + i / N) % 1;
@@ -1292,7 +1293,7 @@ function drawTorr(){
 
     /* splash where it lands */
     var lp = jetPt(1, TOR.hy);
-    ctx.strokeStyle = C.pt; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.65;
+    ctx.strokeStyle = C.pt; ctx.lineWidth = Math.max(1.1, jw * 0.5); ctx.globalAlpha = 0.65;
     for (i = 0; i < 3; i++){
       var sx = lp[0] + (i - 1) * 3;
       ctx.beginPath();
@@ -1338,12 +1339,15 @@ function drawTorr(){
   /* ---- labels ---- */
   if (S.labels){
     if (TOR.flow) tracked("h " + fmt(TOR.h, 2) + " m", g.tankX0 + 20, (surfY + holeY) / 2 + 3, "left", 1.1, C.curve);
-    tracked("y0 " + fmt(TOR.hy, 2) + " m", g.tankX1 + 22, (holeY + g.floorY) / 2 + 3, "left", 1.1);
+    var y0y = (holeY + g.floorY) / 2 + 3;
+    if (g.floorY - holeY < 34) y0y = holeY - 8;
+    tracked("y0 " + fmt(TOR.hy, 2) + " m", g.tankX1 + 22, y0y, "left", 1.1);
     if (TOR.flow)
-      tracked("x " + fmt(TOR.x, 2) + " m", landX, g.floorY - 30, "center", 1.1, C.curve);
+      tracked("x " + fmt(TOR.x, 2) + " m", landX + 7, g.floorY - 12, "left", 1.1, C.curve);
     tracked("1.0 m", g.tankX1 + g.pxM, g.floorY + 16, "center", 1.1);
-    tracked("WATER LEVEL y " + fmt(TOR.lv, 2) + " m", g.tankX0, g.tankTop - 10, "left", 1.1);
-    if (TOR.flow) tracked("v = \u221A(2 g h)", g.tankX0 + 20, holeY - 12, "left", 1.2);
+    tracked("WATER LEVEL  y " + fmt(TOR.lv, 2) + " m", g.tankX0 + 6,
+            surfY - 7, "left", 1.1);
+    tracked("v = \u221A(2 g h)", g.tankX0, g.floorY + 16, "left", 1.2);
     if (!TOR.flow)
       tracked("HOLE ABOVE WATER · no stream", g.tankX1 + 26, holeY + 18, "left", 1.2, C.accent);
   }
@@ -1379,7 +1383,7 @@ function drawTorrPlot(){
   ctx.beginPath(); ctx.moveTo(x0, G.gT + 0.5); ctx.lineTo(x0 + L, G.gT + 0.5); ctx.stroke();
 
   /* hole sitting above the surface: blank that part of the axis */
-  ctx.globalAlpha = 0.07; ctx.fillStyle = C.ink;
+  ctx.globalAlpha = 0.045; ctx.fillStyle = C.ink;
   ctx.fillRect(px(TOR.lv), top, x0 + L - px(TOR.lv), bot - top);
   ctx.globalAlpha = 1;
 
@@ -1425,9 +1429,9 @@ function drawTorrPlot(){
     ctx.fillText("0", x0 - 8, bot + 3.5);
     ctx.textAlign = "left";
     ctx.fillText("1.0", x0 + L + 6, bot + 3.5);
-    tracked("PEAK AT y0 = y/2  \u00B7  x max = y", px(TOR.hyo) + 9, py(TOR.xmax) + 21, "left", 1.1);
-    tracked(TOR.flow ? "FLOWING" : "NO FLOW", (x0 + px(TOR.lv)) / 2, bot - 8, "center", 1.2,
-            TOR.flow ? C.curve : C.mut);
+    var xmy = py(TOR.xmax) - 8;
+    if (xmy < top + 12) xmy = py(TOR.xmax) + 15;
+    tracked("x max = y", x0 + L - 2, xmy, "right", 1.1);
     tracked("y0 " + fmt(TOR.hy, 2), px(TOR.hy), bot + 16, "center", 1.1);
   }
 }
