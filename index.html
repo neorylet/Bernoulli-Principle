@@ -378,13 +378,11 @@ function speedAt(s){ return S.Q / areaAt(s); }
 function pressureAt(s){ return pressureOf(S.rho, speedAt(s)); }
 
 /* ---- speed tint: cool water, oxide throat -------------------------------
-   0 at the wide sections, 1 in the throat. Every warm pixel on the canvas
-   is driven by this one number, so the colour can never disagree with the
-   velocity field. */
+   Driven by the pressure drop against a fixed display span, so a uniform
+   bore fades to cool instead of amplifying rounding noise. */
+var HEAT_SPAN = 3000;
 function heatAt(s){
-  var dv = SOL.v2 - SOL.v1;
-  if (dv < 1e-6) return 0;
-  return clamp((speedAt(s) - SOL.v1) / dv, 0, 1);
+  return clamp((P0 - pressureAt(s)) / HEAT_SPAN, 0, 1);
 }
 
 function hexRGB(h){
@@ -728,6 +726,13 @@ var WING_S  = CHORD_M * SPAN_M;        // 14 m2
 var AR_W    = SPAN_M * SPAN_M / WING_S;
 var WING = { need: true, lines: [], dots: [], sc: 400, cx: 0, cy: 0 };
 var WSOL = null;
+var GRAINS = 280;
+var GRAIN_PTS = (function(){
+  var seed = 1, pts = [];
+  function rnd(){ seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+  for (var i = 0; i < GRAINS; i++) pts.push([-0.75 + rnd() * 2.65, -0.55 + rnd() * 1.1]);
+  return pts;
+})();
 
 function solveWing(){
   var A0 = (S.wa - ALPHA0) * Math.PI / 180;      // effective incidence
@@ -845,7 +850,9 @@ function stepWingDots(dt){
   for (var k = 0; k < WING.dots.length; k++){
     var d = WING.dots[k], ln = WING.lines[d.i];
     var j = Math.min(ln.length - 1, Math.floor(d.u * (ln.length - 1)));
-    d.u += dt * 0.22 * clamp(ln[j][2] / Math.max(1, S.wv), 0.35, 2.0);
+    var sp = ln[j][2];
+    var rate = clamp(0.30 * Math.pow(sp / 32, 0.8), 0.06, 1.1);
+    d.u += dt * rate;
     if (d.u >= 1) d.u -= 1;
   }
 }
@@ -872,6 +879,18 @@ function drawWing(){
   if (WING.need) rebuildWing();
 
   var i, j, k, b, p;
+
+  var grainCount = clamp(Math.round(GRAINS * (S.wrho / 1.225)), 0, GRAINS);
+  ctx.fillStyle = C.mut;
+  ctx.globalAlpha = 0.10;
+  ctx.beginPath();
+  for (i = 0; i < grainCount; i++){
+    p = wingMap(GRAIN_PTS[i][0], GRAIN_PTS[i][1]);
+    ctx.moveTo(p[0] + 1, p[1]);
+    ctx.arc(p[0], p[1], 1, 0, 6.2832);
+  }
+  ctx.fill();
+  ctx.globalAlpha = 1;
 
   /* streamlines: bucketed by local speed so this is 5 strokes, not 3000 */
   var bins = [[], [], [], [], []];
@@ -994,6 +1013,7 @@ function drawWing(){
 
   /* readouts */
   if (S.labels){
+    tracked("\u03C1 " + fmt(S.wrho, 3) + " kg/m\u00B3 \u00B7 GRAIN DENSITY \u221D \u03C1", G.x0, G.stY - 18, "left", 1.1);
     block([["\u03C1", fmt(S.wrho, 3), "kg/m\u00B3"],
            ["V", fmt(S.wv, 1), "m/s"],
            ["q", fmt(WSOL.q / 1000, 2), "kPa"]], G.x0, G.stY, "left");
@@ -1006,6 +1026,7 @@ function drawWing(){
   }
 
   drawCpBand();
+  ctx.lineCap = "butt";
 }
 
 function drawCpBand(){
