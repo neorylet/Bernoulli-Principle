@@ -234,7 +234,10 @@ var S = {
   dragged: false,    // hides the "drag to resize" hint after first use
   wv: 32,            // aerofoil: airspeed, m/s
   wa: 4,             // incidence, deg
-  wrho: 1.225        // air density, kg/m^3
+  wrho: 1.225,        // air density, kg/m^3
+  av: 40,            // atomiser: airspeed, m/s
+  ah: 8,             // atomiser: tube height, cm
+  arho: 1000         // atomiser: liquid density, kg/m^3
 };
 var SOL = solve(S);
 var TR  = 1;                   // throat radius / wide radius (set in updateTR)
@@ -1148,6 +1151,378 @@ function drawCpBand(){
   }
 }
 
+/* ============================================================
+   6c. ATOMISER  (Tab 3)
+   A free air jet is blown across the open top of a straw. By
+   Bernoulli the jet's static pressure is low, so atmospheric
+   pressure on the reservoir surface pushes liquid up the straw:
+
+       dP = 0.5 rho_air V^2        h = dP / (rho_liq g)
+
+   The liquid only reaches the mouth when h >= H, so there is a
+   minimum airspeed below which nothing sprays at all. Above it
+   the jet shears the liquid into droplets whose size falls with
+   V^2 (Taylor scaling), which is why the mist gets finer with
+   speed and the stream never does.
+   ============================================================ */
+var RHO_AIR = 1.225;              // kg/m3, fixed so tab order cannot leak in
+var A_G     = 9.81;
+var A_SIGMA = 0.072;              // water surface tension, N/m
+var A_BORE  = 0.003;              // straw bore, m (Weber length scale)
+
+var AT = null;                    // solved atomiser state
+var hShown = 0;                   // animated column height, m
+var sprayAcc = 0;
+var AJ = [], AD = [];             // jet streaks, droplets
+
+function solveAtom(){
+  var V = S.av, H = S.ah / 100, rl = S.arho;
+  var dP   = 0.5 * RHO_AIR * V * V;
+  var hRaw = dP / (rl * A_G);
+  var vmin = Math.sqrt(2 * rl * A_G * H / RHO_AIR);
+  return {
+    V: V, H: H, rl: rl, dP: dP,
+    hRaw: hRaw, h: Math.min(hRaw, H),
+    vmin: vmin, marg: V - vmin,
+    dh: 10 * A_SIGMA / (RHO_AIR * V * V),          // Taylor droplet scale, m
+    We: RHO_AIR * V * V * A_BORE / A_SIGMA,
+    live: hRaw >= H
+  };
+}
+
+function liquidCol(){
+  var a = hexRGB(C.w2), b = hexRGB(C.ws);
+  var k = clamp((S.arho - 700) / 600, 0, 1);
+  return "rgb(" + Math.round(a[0] + (b[0] - a[0]) * k) + "," +
+                  Math.round(a[1] + (b[1] - a[1]) * k) + "," +
+                  Math.round(a[2] + (b[2] - a[2]) * k) + ")";
+}
+
+/* The straw mouth is fixed; H is how far the surface sits below it,
+   so raising H drains the bottle and demands more suction. That is
+   the same statement as "the straw is taller", drawn honestly. */
+function atomGeom(){
+  var x0 = G.x0, L = G.L;
+  var y0 = G.tapNameY + 4, y1 = G.stY - 24;
+  var R  = Math.max(120, y1 - y0);
+  var topY = y0 + R * 0.20;
+  var pxm  = (y1 - 10 - topY) / 0.15;              // px per metre of H
+  var surfY = topY + AT.H * pxm;
+  var tx = x0 + L * 0.46;
+  return {
+    x0: x0, L: L, y0: y0, y1: y1, R: R,
+    topY: topY, axisY: topY - 11, surfY: surfY, pxm: pxm,
+    tx: tx, rimY: topY + 22,
+    rx0: x0 + L * 0.17, rx1: x0 + L * 0.68,
+    nx0: x0 + L * 0.05, nx1: x0 + L * 0.36
+  };
+}
+
+function seedAtom(){
+  AJ = []; AD = []; sprayAcc = 0;
+  var i;
+  for (i = 0; i < 120; i++) AJ.push({ u: Math.random(), f: Math.random() * 2 - 1 });
+  if (!AT) AT = solveAtom();
+  if (AT.live){
+    var g = atomGeom();
+    var spd = (90 + AT.V * 1.9) * 0.9;
+    for (i = 0; i < 80; i++){
+      var t0 = Math.random() * 1.2;
+      var vy0 = (Math.random() - 0.35) * 110;
+      AD.push({ x: g.tx + 3 + spd * t0,
+               y: g.topY + 1 + vy0 * t0 + 90 * t0 * t0,
+               vx: spd, vy: vy0 + 180 * t0,
+               r: clamp(AT.dh * 1000 * 1.5, 0.7, 2.8),
+               life: t0, max: 1.4 + Math.random() * 0.5 });
+    }
+  }
+}
+
+function stepAtom(dt){
+  if (!AT) AT = solveAtom();
+  var g = atomGeom();
+  var span = (g.x0 + g.L) - g.nx1;
+  var i, p;
+  for (i = 0; i < AJ.length; i++){
+    p = AJ[i];
+    p.u += dt * (AT.V * 3.0) / span;
+    if (p.u >= 1){ p.u -= 1; p.f = Math.random() * 2 - 1; }
+  }
+  if (AT.live){
+    sprayAcc += dt * clamp(10 + (AT.V - AT.vmin) * 4.5, 0, 90);
+    while (sprayAcc >= 1){
+      sprayAcc -= 1;
+      if (AD.length < 240){
+        var spd = 90 + AT.V * 1.9;
+        AD.push({ x: g.tx + 3, y: g.topY + 1,
+                  vx: spd * (0.85 + Math.random() * 0.3),
+                  vy: (Math.random() - 0.35) * 110,
+                  r: clamp(AT.dh * 1000 * 1.5, 0.7, 2.8),
+                  life: 0, max: 1.4 + Math.random() * 0.5 });
+      }
+    }
+  }
+  for (i = AD.length - 1; i >= 0; i--){
+    p = AD[i];
+    p.life += dt;
+    p.vy += 180 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    if (p.life >= p.max || p.x > g.x0 + g.L + 30 || p.y > g.rimY) AD.splice(i, 1);
+  }
+}
+
+function drawAtom(){
+  paintGround();
+  if (!AT) AT = solveAtom();
+  var g = atomGeom();
+  if (g.y1 - g.y0 < 120) return;
+
+  var i, k, p, floorY = g.y1 - 2;
+
+  /* ---- bottle ---- */
+  ctx.beginPath();
+  ctx.moveTo(g.rx0, g.rimY);
+  ctx.lineTo(g.rx0, floorY - 10);
+  ctx.quadraticCurveTo(g.rx0, floorY, g.rx0 + 10, floorY);
+  ctx.lineTo(g.rx1 - 10, floorY);
+  ctx.quadraticCurveTo(g.rx1, floorY, g.rx1, floorY - 10);
+  ctx.lineTo(g.rx1, g.rimY);
+  ctx.save();
+  ctx.strokeStyle = C.hair; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.clip();
+  ctx.globalAlpha = 0.52; ctx.fillStyle = liquidCol();
+  ctx.fillRect(g.rx0, g.surfY, g.rx1 - g.rx0, floorY - g.surfY);
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  /* rim + liquid surface */
+  ctx.strokeStyle = C.hair; ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(g.rx0 - 3, g.rimY); ctx.lineTo(g.rx1 + 3, g.rimY);
+  ctx.stroke();
+  var tt = S.paused ? 0 : performance.now() / 1000;
+  ctx.beginPath();
+  ctx.strokeStyle = C.pt; ctx.globalAlpha = 0.7; ctx.lineWidth = 1.3;
+  for (i = 0; i <= 44; i++){
+    var xx = g.rx0 + 2 + (g.rx1 - g.rx0 - 4) * i / 44;
+    var yy = g.surfY + Math.sin(i * 0.5 + tt * 1.4) * 0.9;
+    if (i) ctx.lineTo(xx, yy); else ctx.moveTo(xx, yy);
+  }
+  ctx.stroke(); ctx.globalAlpha = 1;
+
+  /* ---- straw ---- */
+  var bw = 9, wl = 3, sBot = floorY - 4;
+  ctx.fillStyle = C.wall;
+  ctx.fillRect(g.tx - bw / 2 - wl, g.topY, bw + wl * 2, sBot - g.topY);
+  ctx.strokeStyle = C.hair; ctx.lineWidth = 1;
+  ctx.strokeRect(g.tx - bw / 2 - wl + 0.5, g.topY + 0.5, bw + wl * 2 - 1, sBot - g.topY - 1);
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(g.tx - bw / 2, g.topY, bw, sBot - g.topY);
+
+  /* liquid column inside the straw */
+  var menY = clamp(g.surfY - hShown * g.pxm, g.topY + 1, g.surfY);
+  var atLip = menY <= g.topY + 2.5;
+  ctx.fillStyle = liquidCol(); ctx.globalAlpha = 0.74;
+  ctx.fillRect(g.tx - bw / 2 + 1, menY, bw - 2, sBot - menY);
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = C.pt; ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(g.tx - bw / 2 + 1, menY + 0.5);
+  ctx.lineTo(g.tx + bw / 2 - 1, menY + 0.5);
+  ctx.stroke();
+  ctx.fillStyle = C.wall;
+  ctx.fillRect(g.tx - 15, g.rimY - 6, 30, 6);
+  ctx.strokeStyle = C.hair; ctx.lineWidth = 1;
+  ctx.strokeRect(g.tx - 14.5, g.rimY - 5.5, 29, 5);
+
+  /* ---- nozzle ---- */
+  var nh = 15, th = 5;
+  var halfAt = function(u){ return nh + (th - nh) * ease(u); };
+  ctx.beginPath();
+  ctx.moveTo(g.nx0, g.axisY - nh);
+  for (i = 0; i <= 24; i++){
+    k = i / 24;
+    ctx.lineTo(g.nx0 + (g.nx1 - g.nx0) * k, g.axisY - halfAt(k));
+  }
+  ctx.lineTo(g.nx1, g.axisY + th);
+  for (i = 24; i >= 0; i--){
+    k = i / 24;
+    ctx.lineTo(g.nx0 + (g.nx1 - g.nx0) * k, g.axisY + halfAt(k));
+  }
+  ctx.closePath();
+  ctx.fillStyle = C.wall; ctx.fill();
+  ctx.strokeStyle = C.hair; ctx.lineWidth = 1; ctx.stroke();
+
+  /* ---- suction halo at the mouth ---- */
+  var hw = clamp(AT.dP / 2500, 0, 1);
+  if (hw > 0.02){
+    var ac = hexRGB(C.accent);
+    ctx.save();
+    ctx.translate(g.tx, g.topY + 2); ctx.scale(1.9, 1);
+    var gr = ctx.createRadialGradient(0, 0, 2, 0, 0, 44);
+    gr.addColorStop(0, "rgba(" + ac[0] + "," + ac[1] + "," + ac[2] + "," + (0.20 * hw).toFixed(3) + ")");
+    gr.addColorStop(1, "rgba(" + ac[0] + "," + ac[1] + "," + ac[2] + ",0)");
+    ctx.fillStyle = gr;
+    ctx.beginPath(); ctx.arc(0, 0, 44, 0, 6.2832); ctx.fill();
+    ctx.restore();
+  }
+
+  /* ---- air jet ---- */
+  var jspan = (g.x0 + g.L) - g.nx1;
+  var jg = tintGradient(C.w2, C.accent, 1, function(k2){ return k2; }, g.nx1, g.x0 + g.L);
+  var jalpha = 0.34 + 0.40 * clamp(AT.V / 90, 0, 1);
+  ctx.strokeStyle = jg; ctx.lineCap = "round";
+  var len = clamp(3 + AT.V * 0.13, 3, 15);
+  for (i = 0; i < AJ.length; i++){
+    p = AJ[i];
+    var jx = g.nx1 + p.u * jspan;
+    var hh = th + 1 + 9 * p.u * p.u;
+    ctx.globalAlpha = jalpha;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(jx - len, g.axisY + p.f * hh);
+    ctx.lineTo(jx, g.axisY + p.f * hh);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1; ctx.lineCap = "butt";
+
+  /* ---- spray ---- */
+  if (AT.live){
+    if (atLip){
+      ctx.beginPath();
+      ctx.ellipse(g.tx, g.topY + 2, 4.2, 5.4, 0, 0, 6.2832);
+      ctx.fillStyle = C.pt; ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1;
+    }
+    var pc = hexRGB(C.pt);
+    var coneA = 0.13 + 0.10 * clamp((AT.V - AT.vmin) / 22, 0, 1);
+    var cg = ctx.createLinearGradient(0, 0, g.L * 0.5, 0);
+    cg.addColorStop(0, "rgba(" + pc[0] + "," + pc[1] + "," + pc[2] + "," + coneA.toFixed(3) + ")");
+    cg.addColorStop(1, "rgba(" + pc[0] + "," + pc[1] + "," + pc[2] + ",0)");
+    ctx.save();
+    ctx.translate(g.tx + 4, g.topY);
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.moveTo(0, -2);
+    ctx.lineTo(g.L * 0.50, -30);
+    ctx.lineTo(g.L * 0.50, 62);
+    ctx.lineTo(0, 6);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = C.pt;
+    for (i = 0; i < AD.length; i++){
+      p = AD[i];
+      ctx.globalAlpha = 0.20 + 0.55 * (1 - p.life / p.max);
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.2832); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---- dimension brackets, in the empty neck of the bottle ---- */
+  var bracket = function(x, yA, yB, col){
+    ctx.strokeStyle = col; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, yA); ctx.lineTo(x, yB);
+    ctx.moveTo(x - 3, yA + 0.5); ctx.lineTo(x + 3, yA + 0.5);
+    ctx.moveTo(x - 3, yB + 0.5); ctx.lineTo(x + 3, yB + 0.5);
+    ctx.stroke();
+  };
+  ctx.save(); ctx.setLineDash([3, 3]); ctx.globalAlpha = 0.85;
+  bracket(g.tx + 36, g.surfY, g.topY, C.mut);
+  ctx.restore();
+  if (!AT.live && hShown > 0.004) bracket(g.tx + 18, g.surfY, g.surfY - hShown * g.pxm, C.curve);
+
+  /* ---- tags ---- */
+  if (S.labels){
+    tracked("AIR", g.nx0 + 2, g.axisY - nh - 9, "left", 1.2);
+    tracked("1 atm", g.rx0 + 8, g.surfY - 7, "left", 1.1);
+    tracked("H " + fmt(S.ah, 1) + " cm", g.tx + 42, (g.surfY + g.topY) / 2 + 3, "left", 1.1);
+    if (!AT.live && hShown > 0.004)
+      tracked("h " + fmt(hShown * 100, 1) + " cm", g.tx - 22, g.surfY - hShown * g.pxm + 4, "right", 1.1, C.curve);
+    tracked("P_jet \u2212" + fmt(AT.dP / 1000, 2) + " kPa",
+            g.tx + 14, g.topY - 18, "left", 1.1, AT.live ? C.curve : C.mut);
+    tracked("PERFUME ATOMISER  \u00B7  CARBURETTOR JET  \u00B7  NEBULISER",
+            g.x0 + g.L, g.y1 + 4, "right", 1.1);
+    drawLegend(g.x0 + g.L - 84, g.y0 + 2, 72, 5, "SLOW", "FAST", "atom");
+  }
+
+  /* ---- readouts ---- */
+  var L1 = [["\u03C1", fmt(S.arho, 0), "kg/m\u00B3"],
+            ["v", fmt(AT.V, 1), "m/s"],
+            ["\u2206P", fmt(AT.dP / 1000, 2), "kPa"]];
+  var L2 = [["h", fmt(AT.h * 100, 1), "cm"],
+            ["H", fmt(S.ah, 1), "cm"],
+            ["d", fmt(AT.dh * 1000, 2), "mm"]];
+  var L3 = [["We", fmt(AT.We, 0), ""],
+            ["\u2206v", (AT.marg >= 0 ? "+" : "\u2212") + fmt(Math.abs(AT.marg), 1), "m/s"]];
+  if (S.labels){
+    blockPlate(L1, G.x0, G.stY, "left");               block(L1, G.x0, G.stY, "left");
+    blockPlate(L2, G.x0 + G.L * 0.5, G.stY, "center"); block(L2, G.x0 + G.L * 0.5, G.stY, "center");
+    blockPlate(L3, G.x0 + G.L, G.stY, "right");        block(L3, G.x0 + G.L, G.stY, "right");
+  }
+
+  drawAtomPlot();
+}
+
+function drawAtomPlot(){
+  if (!G.showG || !AT) return;
+  var x0 = G.x0, L = G.L, top = G.plotTop, bot = G.plotBot;
+  var vmax = Math.max(20, AT.vmin * 1.7);
+  var ymax = Math.max(AT.H * 2.6, 0.10);
+  var px = function(v){ return x0 + clamp(v / vmax, 0, 1) * L; };
+  var py = function(hh){ return bot - clamp(hh / ymax, 0, 1) * (bot - top); };
+  var i, X, Y;
+
+  ctx.strokeStyle = C.line; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x0, G.gT + 0.5); ctx.lineTo(x0 + L, G.gT + 0.5); ctx.stroke();
+
+  ctx.globalAlpha = 0.07; ctx.fillStyle = C.ink;
+  ctx.fillRect(x0, top, px(AT.vmin) - x0, bot - top);
+  ctx.globalAlpha = 1;
+
+  ctx.strokeStyle = C.hair; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x0, bot + 0.5); ctx.lineTo(x0 + L, bot + 0.5);
+  ctx.moveTo(x0 + 0.5, top); ctx.lineTo(x0 + 0.5, bot);
+  ctx.stroke();
+
+  ctx.save(); ctx.setLineDash([3, 4]); ctx.globalAlpha = 0.85; ctx.strokeStyle = C.mut;
+  ctx.beginPath(); ctx.moveTo(x0, py(AT.H) + 0.5); ctx.lineTo(x0 + L, py(AT.H) + 0.5); ctx.stroke();
+  ctx.restore();
+  ctx.save(); ctx.setLineDash([2, 4]); ctx.globalAlpha = 0.8; ctx.strokeStyle = C.hair;
+  ctx.beginPath(); ctx.moveTo(px(AT.vmin) + 0.5, top); ctx.lineTo(px(AT.vmin) + 0.5, bot); ctx.stroke();
+  ctx.restore();
+
+  ctx.beginPath();
+  for (i = 0; i <= 140; i++){
+    var v = vmax * i / 140;
+    X = x0 + (i / 140) * L;
+    Y = py(RHO_AIR * v * v / (2 * AT.rl * A_G));
+    if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+  }
+  ctx.strokeStyle = C.curve; ctx.lineWidth = 1.6; ctx.lineJoin = "round"; ctx.stroke();
+
+  ctx.beginPath(); ctx.arc(px(AT.V), py(AT.hRaw), 3.5, 0, 6.2832);
+  ctx.fillStyle = AT.live ? C.accent : C.bg; ctx.fill();
+  ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5; ctx.stroke();
+
+  if (S.labels){
+    tracked("COLUMN HEIGHT  h  vs  AIRSPEED  v", x0, G.gT + 18, "left", 1.3);
+    ctx.font = "9.5px " + MONO; ctx.fillStyle = C.mut;
+    ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+    ctx.fillText("h = \u03C1_air v\u00B2 / (2 \u03C1_liq g)", x0 + L, G.gT + 18);
+    ctx.fillText(fmt(ymax * 100, 0), x0 - 8, top + 3.5);
+    ctx.fillText("0", x0 - 8, bot + 3.5);
+    ctx.textAlign = "left";
+    ctx.textAlign = "right";
+    ctx.fillText(fmt(vmax, 0), x0 + L, bot + 3.5);
+    tracked("NO SPRAY", (x0 + px(AT.vmin)) / 2, top + 16, "center", 1.2);
+    tracked("SPRAY", (px(AT.vmin) + x0 + L) / 2, top + 16, "center", 1.2, C.curve);
+    tracked("vmin " + fmt(AT.vmin, 1), px(AT.vmin), bot + 16, "center", 1.1);
+    tracked("H " + fmt(S.ah, 1) + " cm", x0 + L, py(AT.H) - 5, "right", 1.1);
+  }
+}
+
 function drawBlank(){ paintGround(); }
 
 /* ============================================================
@@ -1156,6 +1531,21 @@ function drawBlank(){ paintGround(); }
 function fmt(x, d){ return x.toFixed(d); }
 
 function refreshNumbers(){
+  if (S.tab === "spray"){
+    AT = solveAtom();
+    document.getElementById("t-v1").textContent = fmt(AT.V, 1);
+    document.getElementById("t-v2").textContent = fmt(AT.dP / 1000, 2);
+    document.getElementById("t-p1").textContent = fmt(AT.h * 100, 1);
+    document.getElementById("t-p2").textContent = fmt(AT.dh * 1000, 2);
+    document.getElementById("t-dp").textContent = fmt(AT.We, 0);
+    document.getElementById("v-q").textContent   = fmt(AT.V, 1) + " m/s";
+    document.getElementById("v-rho").textContent = fmt(S.ah, 1) + " cm";
+    document.getElementById("v-r2").textContent  = fmt(S.arho, 0) + " kg/m\u00B3";
+    document.getElementById("v-mdot").innerHTML  = AT.live
+      ? "<b>SPRAYING</b> \u00B7 " + fmt(AT.dh * 1000, 2) + " mm drops"
+      : "no spray \u00B7 <b>" + fmt(-AT.marg, 1) + "</b> m/s short";
+    return;
+  }
   if (S.tab === "wing"){
     WSOL = solveWing();
     WING.need = true;
@@ -1238,29 +1628,46 @@ function configureWing(){
   paintRange(qEl); paintRange(rhoEl); paintRange(r2El);
 }
 
+function configureAtomiser(){
+  document.getElementById("l-q").textContent   = "Airspeed v";
+  document.getElementById("l-rho").textContent = "Tube height H";
+  document.getElementById("l-r2").textContent  = "Liquid density";
+  document.getElementById("c-k").textContent   = "State";
+  document.getElementById("k1").textContent = "v m/s";
+  document.getElementById("k2").textContent = "\u2206P kPa";
+  document.getElementById("k3").textContent = "h cm";
+  document.getElementById("k4").textContent = "d mm";
+  document.getElementById("k5").textContent = "We";
+  qEl.min = 5;    qEl.max = 90;     qEl.step = 0.5;  qEl.value = S.av;
+  rhoEl.min = 3;  rhoEl.max = 15;   rhoEl.step = 0.1; rhoEl.value = S.ah;
+  r2El.min = 700; r2El.max = 1300;  r2El.step = 5;   r2El.value = S.arho;
+  qEl.disabled = rhoEl.disabled = r2El.disabled = false;
+  paintRange(qEl); paintRange(rhoEl); paintRange(r2El);
+}
+
 qEl.addEventListener("input", function(){
   var v = parseFloat(this.value);
-  if (S.tab === "wing") S.wv = v; else S.Q = v / 1000;
+  if (S.tab === "spray") S.av = v;
+  else if (S.tab === "wing") S.wv = v;
+  else S.Q = v / 1000;
   paintRange(this); refreshNumbers();
 });
 rhoEl.addEventListener("input", function(){
   var v = parseFloat(this.value);
-  if (S.tab === "wing") S.wa = v; else S.rho = v;
+  if (S.tab === "spray") S.ah = v;
+  else if (S.tab === "wing") S.wa = v;
+  else S.rho = v;
   paintRange(this); refreshNumbers();
 });
 r2El.addEventListener("input", function(){
   var v = parseFloat(this.value);
-  if (S.tab === "wing") S.wrho = v; else S.r2cm = v;
+  if (S.tab === "spray") S.arho = v;
+  else if (S.tab === "wing") S.wrho = v;
+  else S.r2cm = v;
   paintRange(this); refreshNumbers();
 });
 
 /* ---- tabs ---- */
-var PLACEHOLDER = {
-  spray: { k:"TAB 3 / 3", t:"Atomiser - next build",
-           d:"A jet past a straw pulls liquid up and sprays it.",
-           tags:["suction","column height","mist"] }
-};
-
 function setTab(name){
   S.tab = name;
   if (name !== "venturi"){ dragging = false; hover = false; }
@@ -1268,19 +1675,10 @@ function setTab(name){
   for (var i = 0; i < tabs.length; i++){
     tabs[i].classList.toggle("on", tabs[i].getAttribute("data-tab") === name);
   }
-  var ph = document.getElementById("ph");
-  var card = name === "spray";
-  ph.classList.toggle("show", card);
-  if (card){
-    var p = PLACEHOLDER.spray;
-    document.getElementById("ph-k").textContent = p.k;
-    document.getElementById("ph-t").textContent = p.t;
-    document.getElementById("ph-d").textContent = p.d;
-    var tags = p.tags.map(function(t){ return "<span>" + t + "</span>"; }).join("");
-    document.getElementById("ph-tags").innerHTML = tags;
-  }
-  if (name === "wing") configureWing(); else configureVenturi();
-  if (card){ qEl.disabled = rhoEl.disabled = r2El.disabled = true; }
+  document.getElementById("ph").classList.remove("show");
+  if (name === "wing") configureWing();
+  else if (name === "spray") configureAtomiser();
+  else configureVenturi();
   cv.style.cursor = "default";
   refreshNumbers();
 }
@@ -1314,7 +1712,13 @@ function togglePause(){
 function reset(){
   S.Q = 0.012; S.rho = 1000; S.r2cm = 3.99;
   S.wv = 32; S.wa = 4; S.wrho = 1.225;
-  if (S.tab === "wing") configureWing(); else syncInputs();
+  S.av = 40; S.ah = 8; S.arho = 1000;
+  AT = solveAtom();
+  hShown = Math.min(AT.hRaw, AT.H);
+  seedAtom();
+  if (S.tab === "wing") configureWing();
+  else if (S.tab === "spray") configureAtomiser();
+  else syncInputs();
   refreshNumbers(); seedParticles();
   spanShown = spanTarget;
   WING.need = true;
@@ -1413,6 +1817,10 @@ function frame(now){
   var dt = Math.min(0.033, (now - last) / 1000);
   last = now;
   spanShown += (spanTarget - spanShown) * (1 - Math.exp(-dt * 14));
+  if (S.tab === "spray" && AT){
+    var tgt = Math.min(AT.hRaw, AT.H);
+    hShown += (tgt - hShown) * (1 - Math.exp(-dt * 9));
+  }
 
   if (W > 0 && H > 0){
     if (S.tab === "venturi"){
@@ -1422,7 +1830,8 @@ function frame(now){
       if (!S.paused) stepWingDots(dt);
       drawWing();
     } else {
-      drawBlank();
+      if (!S.paused) stepAtom(dt);
+      drawAtom();
     }
   }
   requestAnimationFrame(frame);
@@ -1439,6 +1848,9 @@ window.addEventListener("resize", fit);
 readColours();
 fit();
 WSOL = solveWing();
+AT = solveAtom();
+hShown = Math.min(AT.hRaw, AT.H);
+seedAtom();
 syncInputs();
 refreshNumbers();
 spanShown = spanTarget;
