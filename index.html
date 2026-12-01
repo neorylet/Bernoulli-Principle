@@ -1,0 +1,943 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bernoulli Bench - Venturi tube</title>
+<style>
+/* ============================================================
+   1. DESIGN TOKENS  (Charcoal / Oxide, plus a light variant)
+   ============================================================ */
+:root{
+  --bg:#121110; --panel:#171514; --line:#2f2a26; --hair:rgba(240,234,227,.22);
+  --wall:#1c1917; --ink:#f0eae3; --mut:#9b8e82;
+  --accent:#d4614f; --curve:#ef8d72; --glow:rgba(212,97,79,.13);
+  --w2:#3f6a80; --ws:#6d9cb2; --pt:#d6ecf4; --wa:.42;
+  --grid:rgba(240,234,227,.075);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+html[data-theme="light"]{
+  --bg:#f7f4f0; --panel:#fffdfb; --line:#e2d9cf; --hair:rgba(36,31,27,.30);
+  --wall:#ece4da; --ink:#241f1b; --mut:#6d6157;
+  --accent:#b8452f; --curve:#b8452f; --glow:rgba(184,69,47,.09);
+  --w2:#4d8fb4; --ws:#2f6c8c; --pt:#1d5878; --wa:.22;
+  --grid:rgba(36,31,27,.10);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  display:flex;align-items:center;justify-content:center;padding:14px;transition:background .18s}
+.app{width:min(1300px,100%);height:clamp(520px,calc(100dvh - 28px),880px);
+  display:grid;grid-template-rows:48px 1fr 58px;background:var(--bg);border:1px solid var(--line);
+  border-radius:12px;overflow:hidden}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ============================================================
+   2. HEADER  (brand, tabs, ticker, buttons)
+   ============================================================ */
+.top{display:flex;align-items:center;gap:16px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.brand{display:flex;flex-direction:column;gap:2px;min-width:0}
+.brand b{font-size:11px;letter-spacing:.2em;font-weight:700;white-space:nowrap}
+.brand i{font-style:normal;font-size:9px;color:var(--mut);letter-spacing:.06em;white-space:nowrap}
+.tabs{display:flex;gap:2px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:2px}
+.tab{font:inherit;font-size:10.5px;padding:5px 12px;border-radius:6px;color:var(--mut);background:none;border:0;cursor:pointer;letter-spacing:.02em;white-space:nowrap}
+.tab:hover{color:var(--ink)}
+.tab.on{background:var(--glow);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.tab .dot{display:none;width:4px;height:4px;border-radius:50%;background:var(--accent);margin-right:6px;vertical-align:middle}
+.tab.on .dot{display:inline-block}
+.tick{display:flex;gap:20px;align-items:flex-end;margin-left:auto;overflow:hidden}
+.tick>div{display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+.tick .n{font-family:var(--mono);font-size:13px;line-height:1;font-variant-numeric:tabular-nums;min-width:4.2ch}
+.tick .n.acc{color:var(--accent)}
+.tick .k{font-size:9px;letter-spacing:.08em;color:var(--mut);text-transform:uppercase;white-space:nowrap}
+.btns{display:flex;gap:6px}
+.btn{font:inherit;font-size:10.5px;padding:6px 11px;border-radius:7px;border:1px solid var(--line);background:none;color:var(--mut);cursor:pointer;line-height:1.2;white-space:nowrap;min-width:58px;text-align:center}
+.btn:hover{color:var(--ink);border-color:var(--mut)}
+.btn.pri{background:var(--accent);color:#150b09;border-color:transparent;font-weight:700}
+.btn.pri:hover{filter:brightness(1.08);color:#150b09}
+
+/* ============================================================
+   3. BODY  (icon rail + stage)
+   ============================================================ */
+.body{display:grid;grid-template-columns:46px 1fr;min-height:0}
+.rail{display:flex;flex-direction:column;gap:4px;padding:9px 0;align-items:center;background:var(--panel);border-right:1px solid var(--line)}
+.ico{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--mut);
+  border:1px solid transparent;background:none;cursor:pointer;padding:0}
+.ico svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}
+.ico:hover{color:var(--ink)}
+.ico.on{color:var(--accent);background:var(--glow);border-color:var(--glow)}
+.ico .i-play{display:none}
+body.paused .ico .i-play{display:block}
+body.paused .ico .i-pause{display:none}
+.stage{position:relative;overflow:hidden;background:var(--bg)}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.ph{position:absolute;inset:0;display:none;place-items:center;pointer-events:none;padding:20px}
+.ph.show{display:grid}
+.phcard{border:1px solid var(--line);border-radius:10px;background:var(--panel);
+  padding:18px 20px;max-width:380px;text-align:center}
+.phk{font-size:9px;letter-spacing:.16em;color:var(--accent);font-weight:700}
+.pht{font-size:16px;font-weight:650;margin:7px 0 5px}
+.phd{font-size:11px;color:var(--mut);line-height:1.55}
+.phtags{display:flex;gap:5px;justify-content:center;margin-top:12px;flex-wrap:wrap}
+.phtags span{font-size:9.5px;border:1px solid var(--line);border-radius:99px;padding:2px 8px;color:var(--mut)}
+
+/* ============================================================
+   4. FOOTER  (sliders + mass-flow check)
+   ============================================================ */
+.foot{display:grid;grid-template-columns:1fr 1fr 1fr 150px;gap:22px;align-items:center;padding:0 16px;
+  border-top:1px solid var(--line);background:var(--panel)}
+.sl{display:flex;flex-direction:column;gap:7px;min-width:0}
+.sl label{display:flex;justify-content:space-between;gap:8px;font-size:9px;color:var(--mut);letter-spacing:.09em;align-items:baseline;text-transform:uppercase}
+.sl label b{font-family:var(--mono);color:var(--ink);font-weight:500;font-size:11px;letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:3px;border-radius:99px;outline:none;cursor:pointer;
+  background:linear-gradient(90deg,var(--accent) 0 var(--p,50%),var(--line) var(--p,50%) 100%)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+  background:var(--panel);border:2px solid var(--accent);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:9px;height:9px;border-radius:50%;background:var(--panel);border:2px solid var(--accent);cursor:pointer}
+input[type=range]:disabled{opacity:.35;cursor:not-allowed}
+.check{display:flex;flex-direction:column;gap:5px;border-left:1px solid var(--line);padding-left:14px}
+.check .k{font-size:9px;letter-spacing:.09em;color:var(--mut);text-transform:uppercase}
+.check .v{font-family:var(--mono);font-size:11px;color:var(--ink);font-variant-numeric:tabular-nums}
+.check .v b{color:var(--accent);font-weight:600}
+
+/* ---- narrow screens ---- */
+@media (max-width:820px){
+  body{padding:0}
+  .app{height:100dvh;border-radius:0;border:0}
+  .brand i{display:none}
+  .tick>div:nth-child(4),.tick>div:nth-child(5){display:none}
+  .foot{grid-template-columns:1fr 1fr;padding:8px 12px;gap:10px;height:auto}
+  .check{display:none}
+  .body{grid-template-columns:1fr}
+  .rail{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);padding:5px 8px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ---------- header ---------- -->
+  <div class="top">
+    <div class="brand"><b>BERNOULLI BENCH</b><i>venturi &middot; aerofoil &middot; atomiser</i></div>
+    <div class="tabs" role="tablist">
+      <button class="tab on" data-tab="venturi" role="tab"><span class="dot"></span>Venturi</button>
+      <button class="tab" data-tab="wing" role="tab"><span class="dot"></span>Aerofoil</button>
+      <button class="tab" data-tab="spray" role="tab"><span class="dot"></span>Atomiser</button>
+    </div>
+    <div class="tick">
+      <div><span class="n" id="t-v1">0.80</span><span class="k">v&#8321; m/s</span></div>
+      <div><span class="n acc" id="t-v2">2.40</span><span class="k">v&#8322; m/s</span></div>
+      <div><span class="n" id="t-p1">119.7</span><span class="k">P&#8321; kPa</span></div>
+      <div><span class="n acc" id="t-p2">117.1</span><span class="k">P&#8322; kPa</span></div>
+      <div><span class="n" id="t-dp">2.56</span><span class="k">&Delta;P kPa</span></div>
+    </div>
+    <div class="btns">
+      <button class="btn" id="b-pause" aria-label="Pause">Pause</button>
+      <button class="btn" id="b-reset" aria-label="Reset">Reset</button>
+      <button class="btn pri" id="b-shot">Snapshot</button>
+    </div>
+  </div>
+
+  <!-- ---------- rail + stage ---------- -->
+  <div class="body">
+    <div class="rail">
+      <button class="ico on" id="r-play" title="Pause / play (space)" aria-label="Pause or play" aria-pressed="true">
+        <svg class="i-pause" viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>
+        <svg class="i-play" viewBox="0 0 16 16"><path d="M5 3.2l7 4.8-7 4.8z"/></svg>
+      </button>
+      <button class="ico" id="r-reset" title="Reset" aria-label="Reset">
+        <svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2.5v3h-3"/></svg>
+      </button>
+      <button class="ico on" id="r-labels" title="Labels and units" aria-label="Labels and units" aria-pressed="true">
+        <svg viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h10M3 11.5h6"/></svg>
+      </button>
+      <button class="ico on" id="r-profile" title="Pressure profile" aria-label="Pressure profile" aria-pressed="true">
+        <svg viewBox="0 0 16 16"><path d="M2 5h2.5c1.2 0 1.2 6 3.5 6s2.3-6 3.5-6H14"/></svg>
+      </button>
+      <button class="ico" id="r-shot" title="Save a PNG snapshot" aria-label="Save a PNG snapshot">
+        <svg viewBox="0 0 16 16"><path d="M8 2.5v7M5 7l3 3 3-3M3 12.5h10"/></svg>
+      </button>
+      <button class="ico" id="r-theme" title="Light / dark" aria-label="Light or dark theme">
+        <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5"/><path d="M8 3.5a4.5 4.5 0 0 1 0 9z" fill="currentColor"/></svg>
+      </button>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="cv"></canvas>
+      <div class="ph" id="ph">
+        <div class="phcard">
+          <div class="phk" id="ph-k">TAB 2 / 3</div>
+          <div class="pht" id="ph-t">Aerofoil</div>
+          <div class="phd" id="ph-d">Next build: streamlines over a wing, pressure arrows, live lift.</div>
+          <div class="phtags" id="ph-tags"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ---------- footer ---------- -->
+  <div class="foot">
+    <div class="sl"><label for="s-q">Flow Q <b id="v-q">12.0 L/s</b></label>
+      <input id="s-q" type="range" min="2" max="25" step="0.5" value="12"></div>
+    <div class="sl"><label for="s-rho">Density &rho; <b id="v-rho">1000 kg/m&#179;</b></label>
+      <input id="s-rho" type="range" min="700" max="1150" step="10" value="1000"></div>
+    <div class="sl"><label for="s-r2">Throat radius r&#8322; <b id="v-r2">3.99 cm</b></label>
+      <input id="s-r2" type="range" min="2.8" max="6.9" step="0.02" value="3.99"></div>
+    <div class="check"><span class="k">Mass flow</span><span class="v" id="v-mdot"><b>12.0</b> kg/s in = out</span></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   1. PHYSICS
+   Pure functions only - no drawing, no DOM. Everything the
+   panel might ask about lives in this block.
+   ============================================================ */
+var A1_AREA = 0.0150;                       // wide section area, m^2
+var R1_M    = Math.sqrt(A1_AREA / Math.PI); // wide radius, m  (6.91 cm)
+var L_PIPE  = 2.5;                          // physical pipe length, m (for advection)
+var P0      = 120000;                       // line pressure at zero speed, Pa
+
+// Area of a circular cross-section from its radius in metres.
+function areaOf(radiusM){ return Math.PI * radiusM * radiusM; }
+
+// Continuity: v = Q / A
+function speedOf(Q, area){ return Q / area; }
+
+// Bernoulli along a streamline (horizontal pipe, no height term):
+// P + 1/2 rho v^2 = P0  =>  P = P0 - 1/2 rho v^2
+function pressureOf(rho, v){ return P0 - 0.5 * rho * v * v; }
+
+// Everything the UI needs, recomputed whenever a slider moves.
+function solve(s){
+  var r2   = s.r2cm / 100;                 // throat radius, m
+  var A2   = areaOf(r2);
+  var v1   = speedOf(s.Q, A1_AREA);
+  var v2   = speedOf(s.Q, A2);
+  var p1   = pressureOf(s.rho, v1);
+  var p2   = pressureOf(s.rho, v2);
+  var dp   = p1 - p2;
+  return { A2:A2, v1:v1, v2:v2, P1:p1, P2:p2, dP:dp, mDot:s.rho*s.Q };
+}
+
+/* ============================================================
+   2. STATE
+   ============================================================ */
+var S = {
+  tab: "venturi",
+  paused: false,
+  Q: 0.012,          // m^3/s
+  rho: 1000,         // kg/m^3
+  r2cm: 3.99,        // throat radius, cm
+  labels: true,
+  profile: true,
+  dragged: false     // hides the "drag to resize" hint after first use
+};
+var SOL = solve(S);
+var TR  = 1;                   // throat radius / wide radius (set in updateTR)
+var dragging = false, hover = false, dragStart = null;
+
+function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+function updateTR(){ TR = clamp(S.r2cm / (R1_M * 100), 0.3, 1.0); }
+
+/* Manometer scale: the tubes show P0 at the top and (P0 - span) at the
+   datum. The span steps up in powers of two so small drops stay readable,
+   and the liquid eases between spans instead of jumping. */
+var SPANS = [4, 8, 16, 32, 64, 128];
+var spanTarget = 4, spanShown = 4;
+function pickSpan(P2){
+  var drop = (P0 - P2) / 1000 * 1.08;
+  for (var i = 0; i < SPANS.length; i++) if (SPANS[i] >= drop) return SPANS[i];
+  return SPANS[SPANS.length - 1];
+}
+
+/* ============================================================
+   3. CANVAS + GEOMETRY
+   The pipe is drawn from one radius function r(s), so the
+   particles can never disagree with the wall.
+   ============================================================ */
+var cv  = document.getElementById("cv");
+var ctx = cv.getContext("2d");
+var W = 0, H = 0, DPR = 1;
+var C = {};                    // colours read from CSS
+var gridCv = null;             // cached dot grid
+var G = {};                    // cached layout
+var SANS = 'ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif';
+var MONO = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
+
+// Pipe stations (fraction of length): straight inlet, cone, short throat, diffuser, straight outlet.
+var PA = 0.24, PB = 0.40, PC = 0.50, PD = 0.74;
+var TAPS = [0.12, 0.45, 0.87];
+var THROAT_S = 0.45;
+var TAP_NAMES = ["INLET", "THROAT", "OUTLET"];
+
+function readColours(){
+  var cs = getComputedStyle(document.documentElement);
+  ["bg","panel","line","hair","wall","ink","mut","accent","curve","w2","ws","pt","grid","wa"].forEach(function(k){
+    C[k] = cs.getPropertyValue("--" + k).trim();
+  });
+  C.wa = parseFloat(C.wa) || 0.4;
+}
+
+/* Resolution, drawn properly:
+   - never cap below the real device ratio (capping is what looked soft)
+   - supersample on 1x displays (a projector) so small type survives
+   - size the canvas in whole CSS pixels, so the browser never rescales
+     the bitmap by a fractional factor. */
+function fit(){
+  var dpr = window.devicePixelRatio || 1;
+  var ss  = dpr < 1.5 ? 1.5 : 1;
+  DPR = Math.min(3, dpr * ss);
+
+  var w = Math.floor(cv.clientWidth), h = Math.floor(cv.clientHeight);
+  if (w < 2 || h < 2) return;
+  W = w; H = h;
+  cv.width  = Math.round(w * DPR);
+  cv.height = Math.round(h * DPR);
+  cv.style.width  = w + "px";
+  cv.style.height = h + "px";
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  layout();
+  buildGrid();
+}
+
+/* Vertical composition, top to bottom:
+   tap names / values -> manometer tubes -> pipe -> section readouts -> pressure band.
+   Spare height is spread as air between the groups, never inside them. */
+function layout(){
+  var padX = 44;
+  var L  = Math.max(200, Math.min(W - 2 * padX, 1120));
+  var x0 = (W - L) / 2;
+  var wall = 6, clear = 8;
+  var showG = S.profile && H >= 360;
+  var top = 14, bot = 14, labelBlock = 36, dimBlock = 70, gap = 14;
+  var gH = showG ? clamp(H * 0.27, 100, 200) : 0;
+  var fixed = top + labelBlock + clear + 2 * wall + dimBlock + (showG ? gap + gH : 0) + bot;
+  var flex = Math.max(60, H - fixed);
+  var tubeH = clamp(flex * 0.40, 36, 112);
+  var R1 = clamp((flex - tubeH) / 2, 14, 60);
+  R1 = Math.max(10, Math.min(R1, L * 0.06));
+  var used = fixed + tubeH + 2 * R1;
+  var slack = Math.max(0, H - used);
+  var y = top + slack * 0.30;
+
+  G.L = L; G.x0 = x0; G.wall = wall; G.clear = clear; G.R1 = R1; G.tubeH = tubeH;
+  G.tapNameY = y + 9;
+  G.valueY   = y + 26;
+  G.yT = y + labelBlock;                 // tube top = P0 level
+  G.yD = G.yT + tubeH;                   // tube datum
+  G.cy = G.yD + clear + wall + R1;
+  G.pipeBot = G.cy + R1 + wall;
+  G.stY = G.pipeBot + 34;                // first baseline of the section readouts
+  G.showG = showG;
+  G.gT = G.pipeBot + dimBlock + gap + slack * 0.35;
+  G.gB = G.gT + gH;
+  G.plotTop = G.gT + 30;
+  G.plotBot = G.gB - 24;
+}
+
+function sx(s){ return G.x0 + s * G.L; }
+
+function buildGrid(){
+  if (!gridCv) gridCv = document.createElement("canvas");
+  gridCv.width  = Math.max(1, Math.round(W * DPR));
+  gridCv.height = Math.max(1, Math.round(H * DPR));
+  var g = gridCv.getContext("2d");
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = C.grid;
+  for (var x = 24; x < W; x += 24)
+    for (var y = 24; y < H; y += 24) g.fillRect(x - 0.5, y - 0.5, 1, 1);
+}
+
+/* Easing with zero slope AND zero curvature at both ends, so the wall
+   leaves a straight section and meets the throat tangentially. That is what
+   removes the hard corner: there is no visible angle anywhere. */
+function ease(t){
+  t = clamp(t, 0, 1);
+  return t * t * t * (t * (t * 6 - 15) + 10);   // quintic smootherstep
+}
+
+// Radius ratio at normalised position s (0 inlet, 1 outlet). Machined, but softened.
+function radiusRatio(s){
+  if (s <= PA) return 1;
+  if (s <  PB) return 1 - (1 - TR) * ease((s - PA) / (PB - PA));
+  if (s <  PC) return TR;
+  if (s <  PD) return TR + (1 - TR) * ease((s - PC) / (PD - PC));
+  return 1;
+}
+
+// Physical area at s, in m^2 (used for the velocity field).
+function areaAt(s){ var rr = radiusRatio(s); return A1_AREA * rr * rr; }
+function speedAt(s){ return S.Q / areaAt(s); }
+function pressureAt(s){ return pressureOf(S.rho, speedAt(s)); }
+
+/* ---- speed tint: cool water, oxide throat -------------------------------
+   0 at the wide sections, 1 in the throat. Every warm pixel on the canvas
+   is driven by this one number, so the colour can never disagree with the
+   velocity field. */
+function heatAt(s){
+  var dv = SOL.v2 - SOL.v1;
+  if (dv < 1e-6) return 0;
+  return clamp((speedAt(s) - SOL.v1) / dv, 0, 1);
+}
+
+function hexRGB(h){
+  h = (h || "").trim().replace("#", "");
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  var n = parseInt(h, 16);
+  if (isNaN(n)) return [128, 128, 128];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// Horizontal gradient across the pipe: cool at both ends, hot in the throat.
+function tintGradient(coolHex, hotHex, maxK){
+  var a = hexRGB(coolHex), b = hexRGB(hotHex);
+  var g = ctx.createLinearGradient(G.x0, 0, G.x0 + G.L, 0);
+  for (var i = 0; i <= 12; i++){
+    var k = heatAt(i / 12) * maxK;
+    g.addColorStop(i / 12, "rgb(" +
+      Math.round(a[0] + (b[0] - a[0]) * k) + "," +
+      Math.round(a[1] + (b[1] - a[1]) * k) + "," +
+      Math.round(a[2] + (b[2] - a[2]) * k) + ")");
+  }
+  return g;
+}
+
+/* ============================================================
+   4. PARTICLES
+   Stored as (s, f): s along the pipe, f across it. Because f
+   is a fraction of the local radius, the same particles
+   crowd closer together across the throat - that is continuity.
+   ============================================================ */
+var parts = [];
+function seedParticles(){
+  parts = [];
+  for (var i = 0; i < 480; i++){
+    parts.push({ s: Math.random(), f: Math.random() * 2 - 1 });
+  }
+}
+
+function stepParticles(dt){
+  for (var i = 0; i < parts.length; i++){
+    var p = parts[i];
+    p.s += (speedAt(p.s) * dt) / L_PIPE;
+    if (p.s >= 1){
+      p.s -= 1;
+      p.f = Math.random() * 2 - 1;
+    }
+  }
+}
+
+/* ============================================================
+   5. DRAWING HELPERS
+   ============================================================ */
+var KEYW = 20;
+
+// Small-caps style title: uppercase, tracked, muted.
+function tracked(txt, x, y, align, track, col){
+  ctx.font = "600 9px " + SANS;
+  ctx.fillStyle = col || C.mut;
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  var ws = [], w = 0, i;
+  for (i = 0; i < txt.length; i++){ ws[i] = ctx.measureText(txt[i]).width; w += ws[i] + (i < txt.length - 1 ? track : 0); }
+  var px = align === "center" ? x - w / 2 : align === "right" ? x - w : x;
+  for (i = 0; i < txt.length; i++){ ctx.fillText(txt[i], px, y); px += ws[i] + track; }
+}
+
+function kvW(key, val, unit){
+  var w = 0;
+  ctx.font = "11.5px " + MONO; w += ctx.measureText(val).width;
+  if (unit){ ctx.font = "10px " + SANS; w += 4 + ctx.measureText(unit).width; }
+  if (key) w += KEYW;
+  return w;
+}
+
+// key (muted) | value (mono, ink) | unit (muted), all on one baseline.
+function kv(x, y, key, val, unit, align, vcol){
+  var w = kvW(key, val, unit);
+  var cx = align === "center" ? x - w / 2 : align === "right" ? x - w : x;
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  if (key){ ctx.font = "10px " + SANS; ctx.fillStyle = C.mut; ctx.fillText(key, cx, y); cx += KEYW; }
+  ctx.font = "11.5px " + MONO; ctx.fillStyle = vcol || C.ink; ctx.fillText(val, cx, y);
+  cx += ctx.measureText(val).width;
+  if (unit){ ctx.font = "10px " + SANS; ctx.fillStyle = C.mut; ctx.fillText(unit, cx + 4, y); }
+}
+
+// A stack of kv lines with a shared left edge, anchored left, centre or right.
+function block(lines, x, y, align, vcol){
+  var maxW = 0, i;
+  for (i = 0; i < lines.length; i++) maxW = Math.max(maxW, kvW(lines[i][0], lines[i][1], lines[i][2]));
+  var left = align === "center" ? x - maxW / 2 : align === "right" ? x - maxW : x;
+  for (i = 0; i < lines.length; i++) kv(left, y + i * 15, lines[i][0], lines[i][1], lines[i][2], "left", vcol);
+}
+
+function rr(x, y, w, h, r){
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+/* ============================================================
+   6. DRAWING
+   ============================================================ */
+
+/* Sampled from radiusRatio, not from straight knots, so the wall follows the
+   eased profile exactly - and the particles still share the same function. */
+function pipePath(off){
+  var N = 110, i, s, x, y;
+  ctx.beginPath();
+  for (i = 0; i <= N; i++){
+    s = i / N;
+    x = G.x0 + s * G.L;
+    y = G.cy - (G.R1 * radiusRatio(s) + off);
+    if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  }
+  for (i = N; i >= 0; i--){
+    s = i / N;
+    ctx.lineTo(G.x0 + s * G.L, G.cy + G.R1 * radiusRatio(s) + off);
+  }
+  ctx.closePath();
+}
+
+function drawPipe(){
+  ctx.lineJoin = "round";
+  // wall band
+  pipePath(G.wall);
+  ctx.fillStyle = C.wall; ctx.fill();
+  ctx.strokeStyle = C.hair; ctx.lineWidth = 1; ctx.stroke();
+  // bore: ground first, then water that warms through the throat
+  pipePath(0);
+  ctx.fillStyle = C.bg; ctx.fill();
+  ctx.globalAlpha = C.wa;
+  ctx.fillStyle = tintGradient(C.w2, C.accent, 0.9);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = C.ws; ctx.lineWidth = 1; ctx.stroke();
+  // flanges
+  var fh = G.R1 + G.wall + 7;
+  [[G.x0 - 5, 5], [G.x0 + G.L, 5]].forEach(function(f){
+    ctx.beginPath(); ctx.rect(f[0] + 0.5, G.cy - fh, f[1], fh * 2);
+    ctx.fillStyle = C.wall; ctx.fill();
+    ctx.strokeStyle = C.hair; ctx.lineWidth = 1; ctx.stroke();
+  });
+}
+
+function drawParticles(){
+  /* Streaks instead of dots. Each particle trails backwards by an amount
+     proportional to its local speed, so direction and pace are legible even
+     in a still screenshot: long dashes in the throat, short ones in the wide
+     sections. Colour comes from the same tint gradient as the water. */
+  var grad = tintGradient(C.pt, C.curve, 1);
+  ctx.strokeStyle = grad;
+  ctx.lineCap = "round";
+  for (var i = 0; i < parts.length; i++){
+    var p = parts[i];
+    var r  = G.R1 * radiusRatio(p.s);
+    var x  = G.x0 + p.s * G.L;
+    var y  = G.cy + p.f * r * 0.86;
+    var v  = speedAt(p.s);
+    var len = clamp(v * 24, 2.0, 16);
+    ctx.globalAlpha = 0.26 + Math.min(0.34, v * 0.05);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(Math.max(G.x0 + 1, x - len), y);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineCap = "butt";
+}
+
+function drawTaps(){
+  var span = spanShown * 1000, i;
+  var xa = sx(TAPS[0]), xb = sx(TAPS[2]);
+
+  // P0 datum across the tube tops, with a small ruler at the right
+  ctx.save();
+  ctx.setLineDash([2, 4]); ctx.strokeStyle = C.hair; ctx.lineWidth = 1; ctx.globalAlpha = 0.8;
+  ctx.beginPath(); ctx.moveTo(xa - 14, G.yT + 0.5); ctx.lineTo(xb + 36, G.yT + 0.5); ctx.stroke();
+  ctx.restore();
+  var rx = xb + 36;
+  ctx.strokeStyle = C.hair; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(rx + 0.5, G.yT); ctx.lineTo(rx + 0.5, G.yD);
+  ctx.moveTo(rx - 3, G.yT + 0.5); ctx.lineTo(rx + 4, G.yT + 0.5);
+  ctx.moveTo(rx - 3, G.yD + 0.5); ctx.lineTo(rx + 4, G.yD + 0.5);
+  ctx.stroke();
+  if (S.labels){
+    ctx.font = "9.5px " + MONO; ctx.fillStyle = C.mut; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    ctx.fillText((P0 / 1000).toFixed(1), rx + 9, G.yT + 3.5);
+    ctx.fillText((P0 / 1000 - spanTarget).toFixed(1), rx + 9, G.yD + 3.5);
+  }
+
+  for (i = 0; i < TAPS.length; i++){
+    var s = TAPS[i], x = sx(s);
+    var rrR = radiusRatio(s);
+    var wallY = G.cy - G.R1 * rrR - G.wall;          // outer wall at the tap
+    var p = pressureAt(s);
+    var frac = clamp(1 - (P0 - p) / span, 0.03, 1);
+    var yL = G.yD - frac * G.tubeH;
+
+    // bore through the wall, so the tube reads as connected to the water
+    ctx.globalAlpha = 0.7; ctx.fillStyle = C.ws;
+    ctx.fillRect(x - 2, wallY, 4, G.wall + 1);
+    // liquid
+    ctx.globalAlpha = 0.55;
+    ctx.fillRect(x - 4, yL, 8, wallY - yL + 0.5);
+    ctx.globalAlpha = 1;
+    // glass
+    ctx.strokeStyle = C.hair; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x - 5.5, G.yT); ctx.lineTo(x - 5.5, wallY);
+    ctx.moveTo(x + 5.5, G.yT); ctx.lineTo(x + 5.5, wallY);
+    ctx.stroke();
+    // meniscus
+    ctx.strokeStyle = C.pt; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x - 4, yL + 0.5); ctx.lineTo(x + 4, yL + 0.5); ctx.stroke();
+
+    if (S.labels){
+      tracked(TAP_NAMES[i], x, G.tapNameY, "center", 1.3);
+      kv(x, G.valueY, null, (p / 1000).toFixed(1), "kPa", "center", i === 1 ? C.curve : C.ink);
+    }
+  }
+}
+
+function drawStations(){
+  if (!S.labels) return;
+  var xt = sx(THROAT_S);
+  block([["A\u2081", A1_AREA.toFixed(4), "m\u00B2"],
+         ["v\u2081", SOL.v1.toFixed(2), "m/s"],
+         ["r\u2081", (R1_M * 100).toFixed(2), "cm"]], G.x0, G.stY, "left");
+  block([["A\u2082", SOL.A2.toFixed(4), "m\u00B2"],
+         ["v\u2082", SOL.v2.toFixed(2), "m/s"],
+         ["r\u2082", S.r2cm.toFixed(2), "cm"]], xt, G.stY, "center", C.curve);
+  block([["\u0394P", (SOL.dP / 1000).toFixed(2), "kPa"],
+         ["\u1E41", SOL.mDot.toFixed(1), "kg/s"]], G.x0 + G.L, G.stY, "right");
+}
+
+function drawHandle(){
+  var xt = sx(THROAT_S);
+  var wy = G.cy + G.R1 * TR + G.wall;       // outer wall at the throat, bottom side
+  var w = 30, h = 12, x = xt - w / 2, y = wy;
+  var hot = dragging || hover;
+  rr(x + 0.5, y + 0.5, w, h, 4);
+  ctx.fillStyle = hot ? C.accent : C.panel; ctx.fill();
+  ctx.strokeStyle = C.accent; ctx.lineWidth = 1; ctx.globalAlpha = hot ? 1 : 0.75; ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = hot ? C.bg : C.accent; ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for (var k = -1; k <= 1; k++){ ctx.moveTo(xt + k * 4.5 + 0.5, y + 3.5); ctx.lineTo(xt + k * 4.5 + 0.5, y + h - 2.5); }
+  ctx.stroke();
+  if (S.labels && !S.dragged){
+    ctx.font = "9.5px " + SANS; ctx.fillStyle = C.mut; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    ctx.fillText("drag to resize", x + w + 10, y + h / 2 + 3.5);
+  }
+}
+
+function drawProfile(){
+  if (!G.showG) return;
+  var x0 = G.x0, L = G.L, top = G.plotTop, bot = G.plotBot;
+  var pad = Math.max(4000, 0.12 * (P0 - SOL.P2));
+  var lo  = Math.floor((SOL.P2 - pad) / 1000) * 1000;
+  var span = P0 - lo;
+  function py(p){ return bot - (p - lo) / span * (bot - top); }
+
+  // band separator
+  ctx.strokeStyle = C.line; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x0, G.gT + 0.5); ctx.lineTo(x0 + L, G.gT + 0.5); ctx.stroke();
+
+  // throat span
+  ctx.globalAlpha = 0.06; ctx.fillStyle = C.ink;
+  ctx.fillRect(sx(PB), top, sx(PC) - sx(PB), bot - top);
+  ctx.globalAlpha = 1;
+
+  // axis + P0 reference
+  ctx.strokeStyle = C.hair; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x0, bot + 0.5); ctx.lineTo(x0 + L, bot + 0.5); ctx.stroke();
+  ctx.save();
+  ctx.setLineDash([2, 4]); ctx.globalAlpha = 0.8;
+  ctx.beginPath(); ctx.moveTo(x0, top + 0.5); ctx.lineTo(x0 + L, top + 0.5); ctx.stroke();
+  ctx.restore();
+
+  // curve
+  ctx.beginPath();
+  for (var i = 0; i <= 120; i++){
+    var s = i / 120;
+    var x = x0 + s * L, y = py(pressureAt(s));
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = C.curve; ctx.lineWidth = 1.5; ctx.lineJoin = "round"; ctx.stroke();
+
+  // tap points
+  for (var t = 0; t < TAPS.length; t++){
+    var tx = sx(TAPS[t]), ty = py(pressureAt(TAPS[t]));
+    ctx.beginPath(); ctx.arc(tx, ty, 3, 0, 6.2832);
+    ctx.fillStyle = t === 1 ? C.curve : C.bg; ctx.fill();
+    ctx.strokeStyle = C.curve; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+
+  if (S.labels){
+    tracked("PRESSURE ALONG THE PIPE  \u00B7  kPa", x0, G.gT + 18, "left", 1.3);
+    ctx.font = "9.5px " + MONO; ctx.fillStyle = C.mut; ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+    ctx.fillText((P0 / 1000).toFixed(0), x0 - 8, top + 3.5);
+    ctx.fillText((lo / 1000).toFixed(0), x0 - 8, bot + 3.5);
+    tracked("INLET", x0, bot + 16, "left", 1.3);
+    tracked("THROAT", sx(THROAT_S), bot + 16, "center", 1.3);
+    tracked("OUTLET", x0 + L, bot + 16, "right", 1.3);
+  }
+}
+
+function paintGround(){
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, 0, W, H);
+  if (gridCv) ctx.drawImage(gridCv, 0, 0, W, H);
+}
+
+function drawVenturi(){
+  paintGround();
+  drawProfile();
+  drawPipe();
+  drawParticles();
+  drawTaps();
+  drawStations();
+  drawHandle();
+}
+
+function drawBlank(){ paintGround(); }
+
+/* ============================================================
+   7. UI WIRING
+   ============================================================ */
+function fmt(x, d){ return x.toFixed(d); }
+
+function refreshNumbers(){
+  SOL = solve(S);
+  updateTR();
+  spanTarget = pickSpan(SOL.P2);
+  document.getElementById("t-v1").textContent  = fmt(SOL.v1, 2);
+  document.getElementById("t-v2").textContent  = fmt(SOL.v2, 2);
+  document.getElementById("t-p1").textContent  = fmt(SOL.P1 / 1000, 1);
+  document.getElementById("t-p2").textContent  = fmt(SOL.P2 / 1000, 1);
+  document.getElementById("t-dp").textContent  = fmt(SOL.dP / 1000, 2);
+  document.getElementById("v-q").textContent   = fmt(S.Q * 1000, 1) + " L/s";
+  document.getElementById("v-rho").textContent = fmt(S.rho, 0) + " kg/m\u00B3";
+  document.getElementById("v-r2").textContent  = fmt(S.r2cm, 2) + " cm";
+  document.getElementById("v-mdot").innerHTML  = "<b>" + fmt(SOL.mDot, 1) + "</b> kg/s in = out";
+}
+
+var qEl   = document.getElementById("s-q");
+var rhoEl = document.getElementById("s-rho");
+var r2El  = document.getElementById("s-r2");
+
+function paintRange(el){
+  var pct = (el.value - el.min) / (el.max - el.min) * 100;
+  el.style.setProperty("--p", pct + "%");
+}
+
+function syncInputs(){
+  qEl.value = S.Q * 1000;
+  rhoEl.value = S.rho;
+  r2El.value = S.r2cm;
+  paintRange(qEl); paintRange(rhoEl); paintRange(r2El);
+}
+
+qEl.addEventListener("input", function(){ S.Q = parseFloat(this.value) / 1000; paintRange(this); refreshNumbers(); });
+rhoEl.addEventListener("input", function(){ S.rho = parseFloat(this.value); paintRange(this); refreshNumbers(); });
+r2El.addEventListener("input", function(){ S.r2cm = parseFloat(this.value); paintRange(this); refreshNumbers(); });
+
+/* ---- tabs ---- */
+var PLACEHOLDER = {
+  wing: { k:"TAB 2 / 3", t:"Aerofoil - next build",
+          d:"Streamlines over a wing, pressure arrows, lift readout.",
+          tags:["streamlines","angle of attack","lift"] },
+  spray: { k:"TAB 3 / 3", t:"Atomiser - next build",
+           d:"A jet past a straw pulls liquid up and sprays it.",
+           tags:["suction","column height","mist"] }
+};
+
+function setTab(name){
+  S.tab = name;
+  if (name !== "venturi"){ dragging = false; hover = false; }
+  var tabs = document.querySelectorAll(".tab");
+  for (var i = 0; i < tabs.length; i++){
+    tabs[i].classList.toggle("on", tabs[i].getAttribute("data-tab") === name);
+  }
+  var ph = document.getElementById("ph");
+  ph.classList.toggle("show", name !== "venturi");
+  if (name !== "venturi"){
+    var p = PLACEHOLDER[name];
+    document.getElementById("ph-k").textContent = p.k;
+    document.getElementById("ph-t").textContent = p.t;
+    document.getElementById("ph-d").textContent = p.d;
+    var tags = p.tags.map(function(t){ return "<span>" + t + "</span>"; }).join("");
+    document.getElementById("ph-tags").innerHTML = tags;
+  }
+  var dis = name !== "venturi";
+  qEl.disabled = dis; rhoEl.disabled = dis; r2El.disabled = dis;
+  cv.style.cursor = "default";
+}
+
+var tabEls = document.querySelectorAll(".tab");
+for (var ti = 0; ti < tabEls.length; ti++){
+  (function(el){ el.addEventListener("click", function(){ setTab(el.getAttribute("data-tab")); }); })(tabEls[ti]);
+}
+
+document.addEventListener("keydown", function(e){
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "1") setTab("venturi");
+  if (e.key === "2") setTab("wing");
+  if (e.key === "3") setTab("spray");
+  if (e.code === "Space"){
+    if (e.target && e.target.tagName === "BUTTON") return;   // let a focused button handle its own space
+    e.preventDefault(); togglePause();
+  }
+});
+
+/* ---- buttons ---- */
+function togglePause(){
+  S.paused = !S.paused;
+  document.body.classList.toggle("paused", S.paused);
+  document.getElementById("b-pause").textContent = S.paused ? "Play" : "Pause";
+  var rp = document.getElementById("r-play");
+  rp.classList.toggle("on", !S.paused);
+  rp.setAttribute("aria-pressed", String(!S.paused));
+}
+
+function reset(){
+  S.Q = 0.012; S.rho = 1000; S.r2cm = 3.99;
+  syncInputs(); refreshNumbers(); seedParticles();
+  spanShown = spanTarget;
+}
+
+function snapshot(){
+  cv.toBlob(function(blob){
+    if (!blob) return;
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "venturi-" + Date.now() + ".png";
+    a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+  });
+}
+
+document.getElementById("b-pause").addEventListener("click", togglePause);
+document.getElementById("r-play").addEventListener("click", togglePause);
+document.getElementById("b-reset").addEventListener("click", reset);
+document.getElementById("r-reset").addEventListener("click", reset);
+document.getElementById("b-shot").addEventListener("click", snapshot);
+document.getElementById("r-shot").addEventListener("click", snapshot);
+
+document.getElementById("r-labels").addEventListener("click", function(){
+  S.labels = !S.labels; this.classList.toggle("on", S.labels); this.setAttribute("aria-pressed", String(S.labels));
+});
+document.getElementById("r-profile").addEventListener("click", function(){
+  S.profile = !S.profile; this.classList.toggle("on", S.profile); this.setAttribute("aria-pressed", String(S.profile));
+  layout();
+});
+document.getElementById("r-theme").addEventListener("click", function(){
+  var light = document.documentElement.getAttribute("data-theme") === "light";
+  document.documentElement.setAttribute("data-theme", light ? "dark" : "light");
+  readColours();
+  buildGrid();
+});
+
+/* ---- dragging the throat ----
+   Relative drag: the wall you grab follows the pointer, so nothing
+   jumps on pointer-down. Drag away from the axis to widen. */
+function localPoint(ev){
+  var r = cv.getBoundingClientRect();
+  return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+}
+
+function throatHit(p){
+  var xt = sx(THROAT_S);
+  return Math.abs(p.x - xt) < 56 && p.y > G.cy - G.R1 - G.wall - 10 && p.y < G.pipeBot + 16;
+}
+
+cv.addEventListener("pointerdown", function(ev){
+  if (ev.pointerType === "mouse" && ev.button !== 0) return;
+  var p = localPoint(ev);
+  if (S.tab !== "venturi" || !throatHit(p)) return;
+  dragging = true; S.dragged = true;
+  dragStart = { y: p.y, cm: S.r2cm, dir: p.y < G.cy ? -1 : 1 };
+  cv.setPointerCapture(ev.pointerId);
+  cv.style.cursor = "ns-resize";
+  ev.preventDefault();
+});
+
+cv.addEventListener("pointermove", function(ev){
+  var p = localPoint(ev);
+  if (dragging){ setThroatFromPointer(p); return; }
+  hover = S.tab === "venturi" && throatHit(p);
+  cv.style.cursor = hover ? "ns-resize" : "default";
+});
+
+function endDrag(ev){
+  if (!dragging) return;
+  dragging = false;
+  try { cv.releasePointerCapture(ev.pointerId); } catch(e){}
+}
+cv.addEventListener("pointerup", endDrag);
+cv.addEventListener("pointercancel", endDrag);
+cv.addEventListener("pointerleave", function(){ if (!dragging){ hover = false; cv.style.cursor = "default"; } });
+
+function setThroatFromPointer(p){
+  var dyPx = (p.y - dragStart.y) * dragStart.dir;
+  var cm = dragStart.cm + dyPx * (R1_M * 100) / G.R1;
+  cm = Math.max(2.8, Math.min(6.9, cm));
+  S.r2cm = cm;
+  r2El.value = cm;
+  paintRange(r2El);
+  refreshNumbers();
+}
+
+/* ============================================================
+   8. LOOP
+   One requestAnimationFrame for the whole app. Every frame starts
+   by clearing and repainting the ground, so nothing can ghost.
+   ============================================================ */
+var last = performance.now();
+
+function frame(now){
+  var dt = Math.min(0.033, (now - last) / 1000);
+  last = now;
+  spanShown += (spanTarget - spanShown) * (1 - Math.exp(-dt * 14));
+
+  if (W > 0 && H > 0){
+    if (S.tab === "venturi"){
+      if (!S.paused) stepParticles(dt);
+      drawVenturi();
+    } else {
+      drawBlank();
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ============================================================
+   9. BOOT
+   ============================================================ */
+if (window.ResizeObserver){
+  new ResizeObserver(function(){ fit(); }).observe(cv);
+}
+window.addEventListener("resize", fit);
+
+readColours();
+fit();
+syncInputs();
+refreshNumbers();
+spanShown = spanTarget;
+seedParticles();
+setTab("venturi");
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
