@@ -111,6 +111,36 @@ input[type=range]:disabled{opacity:.35;cursor:not-allowed}
   .body{grid-template-columns:1fr}
   .rail{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);padding:5px 8px}
 }
+/* ---- what is going on: strip + hover card ---- */
+.main{display:flex;flex-direction:column;min-height:0;min-width:0}
+.app,.body,.foot,.foot .sl{min-width:0}
+.main .stage{flex:1;min-height:0}
+.note{display:flex;flex-direction:column;gap:3px;padding:8px 16px 9px;border-top:1px solid var(--line);background:var(--bg)}
+.note .nw{font-size:11px;color:var(--ink);line-height:1.45}
+.note .nf{font-family:var(--mono);font-size:10.5px;color:var(--mut);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note .nf b{color:var(--curve);font-weight:600}
+.tip{position:absolute;left:0;top:0;width:252px;padding:9px 11px 8px;border:1px solid var(--line);border-radius:9px;
+  background:var(--panel);box-shadow:0 10px 28px rgba(0,0,0,.4);pointer-events:none;opacity:0;
+  transition:opacity .1s linear;z-index:5}
+.tip.on{opacity:1}
+.tip .th{display:flex;align-items:baseline;gap:7px;margin-bottom:5px}
+.tip .th b{font-family:var(--mono);font-size:12px;color:var(--curve);font-weight:600;letter-spacing:.02em}
+.tip .th span{font-family:var(--mono);font-size:11px;color:var(--ink)}
+.tip .tt{font-size:10.5px;line-height:1.45;color:var(--mut)}
+.tip .tf{margin-top:6px;padding-top:6px;border-top:1px solid var(--line);font-family:var(--mono);font-size:10px;color:var(--ink);opacity:.82}
+@media (max-width:820px){.app{grid-template-rows:48px 1fr auto}}
+/* canvas-only fullscreen */
+.stage:fullscreen{width:100vw;height:100vh;background:var(--bg)}
+.stage:-webkit-full-screen{width:100vw;height:100vh;background:var(--bg)}
+.fsb{position:absolute;top:8px;right:8px;z-index:7;width:26px;height:26px;padding:0;border:1px solid var(--line);
+  border-radius:7px;background:var(--panel);color:var(--mut);display:flex;align-items:center;justify-content:center;
+  cursor:pointer;opacity:.6;transition:opacity .12s,color .12s,border-color .12s}
+.fsb:hover,.fsb:focus-visible{opacity:1;color:var(--ink);border-color:var(--mut)}
+.fsb svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.fsb .ic2{display:none}
+.fsb.on{opacity:.95;color:var(--accent);border-color:var(--line)}
+.fsb.on .ic1{display:none}
+.fsb.on .ic2{display:block}
 </style>
 </head>
 <body>
@@ -161,8 +191,13 @@ input[type=range]:disabled{opacity:.35;cursor:not-allowed}
         <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5"/><path d="M8 3.5a4.5 4.5 0 0 1 0 9z" fill="currentColor"/></svg>
       </button>
     </div>
+    <div class="main">
     <div class="stage" id="stage">
       <canvas id="cv"></canvas>
+      <button class="fsb" id="fsb" type="button" aria-label="Fullscreen" title="Fullscreen (F)">
+        <svg class="ic1" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 5V2.5A1.5 1.5 0 0 1 2.5 1H5M9 1h2.5A1.5 1.5 0 0 1 13 2.5V5M13 9v2.5A1.5 1.5 0 0 1 11.5 13H9M5 13H2.5A1.5 1.5 0 0 1 1 11.5V9"/></svg>
+        <svg class="ic2" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 1v2.5A1.5 1.5 0 0 1 3.5 5H1M13 5h-2.5A1.5 1.5 0 0 1 9 3.5V1M9 13v-2.5a1.5 1.5 0 0 1 1.5-1.5H13M1 9h2.5A1.5 1.5 0 0 1 5 10.5V13"/></svg>
+      </button>
       <div class="ph" id="ph">
         <div class="phcard">
           <div class="phk" id="ph-k">TAB 3 / 3</div>
@@ -171,6 +206,12 @@ input[type=range]:disabled{opacity:.35;cursor:not-allowed}
           <div class="phtags" id="ph-tags"></div>
         </div>
       </div>
+      <div class="tip" id="tip"></div>
+    </div>
+    <div class="note" id="note">
+      <div class="nw" id="n-why"></div>
+      <div class="nf" id="n-form"></div>
+    </div>
     </div>
   </div>
 
@@ -340,8 +381,11 @@ function layout(){
   G.showG = showG;
   G.gT = G.pipeBot + dimBlock + gap + slack * 0.35;
   G.gB = G.gT + gH;
+  /* hard floor: the axis label row sits at plotBot + 16, so the band
+     must never be laid out past the bottom of the canvas */
+  if (G.gB > H - 18){ G.gB = H - 18; G.gT = Math.min(G.gT, G.gB - 60); }
   G.plotTop = G.gT + 30;
-  G.plotBot = G.gB - 24;
+  G.plotBot = G.gB - 28;
 }
 
 function sx(s){ return G.x0 + s * G.L; }
@@ -567,6 +611,7 @@ function pipePath(off){
 }
 
 function drawPipe(){
+  hit(G.x0, G.cy - G.R1 - G.wall - 2, G.L, 2 * (G.R1 + G.wall) + 4, "pipe");
   ctx.lineJoin = "round";
   // wall band
   pipePath(G.wall);
@@ -669,12 +714,16 @@ function drawTaps(){
       tracked(TAP_NAMES[i], x, G.tapNameY, "center", 1.3);
       kv(x, G.valueY, null, (p / 1000).toFixed(1), "kPa", "center", i === 1 ? C.curve : C.ink);
     }
+    hit(x - 30, G.tapNameY - 13, 60, G.yD - G.tapNameY + 13, TAP_IDS[i]);
   }
 }
 
 function drawStations(){
   if (!S.labels) return;
   var xt = sx(THROAT_S);
+  hit(G.x0 - 8, G.stY - 13, 216, 58, "s1");
+  hit(xt - 108, G.stY - 13, 216, 58, "s2");
+  hit(G.x0 + G.L - 208, G.stY - 13, 216, 58, "s3");
   block([["A\u2081", A1_AREA.toFixed(4), "m\u00B2"],
          ["v\u2081", SOL.v1.toFixed(2), "m/s"],
          ["r\u2081", (R1_M * 100).toFixed(2), "cm"]], G.x0, G.stY, "left");
@@ -689,6 +738,7 @@ function drawHandle(){
   var xt = sx(THROAT_S);
   var wy = G.cy + G.R1 * TR + G.wall;       // outer wall at the throat, bottom side
   var w = 30, h = 12, x = xt - w / 2, y = wy;
+  hit(x, y, w, h, "handle");
   var hot = dragging || hover;
   rr(x + 0.5, y + 0.5, w, h, 4);
   ctx.fillStyle = hot ? C.accent : C.panel; ctx.fill();
@@ -707,6 +757,7 @@ function drawHandle(){
 function drawProfile(){
   if (!G.showG) return;
   var x0 = G.x0, L = G.L, top = G.plotTop, bot = G.plotBot;
+  hit(x0, top - 6, L, bot - top + 12, "plot");
   var pad = Math.max(4000, 0.12 * (P0 - SOL.P2));
   var lo  = Math.floor((SOL.P2 - pad) / 1000) * 1000;
   var span = P0 - lo;
@@ -744,6 +795,7 @@ function drawProfile(){
     ctx.beginPath(); ctx.arc(tx, ty, 3, 0, 6.2832);
     ctx.fillStyle = t === 1 ? C.curve : C.bg; ctx.fill();
     ctx.strokeStyle = C.curve; ctx.lineWidth = 1.5; ctx.stroke();
+    hit(tx - 9, ty - 9, 18, 18, "plot");
   }
 
   if (S.labels){
@@ -758,6 +810,8 @@ function drawProfile(){
 }
 
 function paintGround(){
+  HITS.length = 0;
+  if (S.tab === "wing") wingHits(); else if (S.tab === "torr") torrHits();
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = C.bg;
   ctx.fillRect(0, 0, W, H);
@@ -1444,6 +1498,7 @@ function drawBlank(){ paintGround(); }
 function fmt(x, d){ return x.toFixed(d); }
 
 function refreshNumbers(){
+  noteDirty = true;
   if (S.tab === "torr"){
     TOR = solveTorr();
     document.getElementById("t-v1").textContent = fmt(TOR.lv, 2);
@@ -1582,6 +1637,7 @@ r2El.addEventListener("input", function(){
 
 /* ---- tabs ---- */
 function setTab(name){
+  tipHide();
   S.tab = name;
   if (name !== "venturi"){ dragging = false; hover = false; }
   var tabs = document.querySelectorAll(".tab");
@@ -1692,9 +1748,12 @@ cv.addEventListener("pointerdown", function(ev){
 
 cv.addEventListener("pointermove", function(ev){
   var p = localPoint(ev);
-  if (dragging){ setThroatFromPointer(p); return; }
+  if (dragging){ tipHide(); setThroatFromPointer(p); return; }
   hover = S.tab === "venturi" && throatHit(p);
-  cv.style.cursor = hover ? "ns-resize" : "default";
+  var tid = tipFind(p.x, p.y);
+  cv.style.cursor = hover ? "ns-resize" : (tid ? "help" : "default");
+  if (tid){ if (tid !== tipOn){ tipOn = tid; tipFill(tid); } tipPlace(p.x, p.y); }
+  else tipHide();
 });
 
 function endDrag(ev){
@@ -1704,7 +1763,7 @@ function endDrag(ev){
 }
 cv.addEventListener("pointerup", endDrag);
 cv.addEventListener("pointercancel", endDrag);
-cv.addEventListener("pointerleave", function(){ if (!dragging){ hover = false; cv.style.cursor = "default"; } });
+cv.addEventListener("pointerleave", function(){ if (!dragging){ hover = false; cv.style.cursor = "default"; } tipHide(); });
 
 function setThroatFromPointer(p){
   var dyPx = (p.y - dragStart.y) * dragStart.dir;
@@ -1714,6 +1773,241 @@ function setThroatFromPointer(p){
   r2El.value = cm;
   paintRange(r2El);
   refreshNumbers();
+}
+
+/* ============================================================
+   7c. WHAT'S GOING ON  (hover cards + the note strip)
+   Every draw pass drops a handful of hit boxes; the pointer picks
+   the topmost one and the card reads its numbers straight from
+   the current solution, so a card can never disagree with a readout.
+   ============================================================ */
+var HITS = [], tipEl = null, tipOn = null, noteDirty = true, noteH = 0;
+var TAP_IDS = ["inlet", "throat", "outlet"];
+
+function hit(x, y, w, h, id){ HITS.push({ x:x, y:y, w:w, h:h, id:id }); }
+
+function tipFind(px, py){
+  for (var i = HITS.length - 1; i >= 0; i--){
+    var r = HITS[i];
+    if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return r.id;
+  }
+  return null;
+}
+
+function kPa(x){ return (x / 1000).toFixed(1) + " kPa"; }
+
+var TIPS = {
+  venturi: {
+    inlet: { k:"P\u2081", v:function(){ return kPa(pressureAt(TAPS[0])); },
+      t:"Pressure at the wide end, read by this tube. Full bore means slow flow, and the highest pressure in the pipe.",
+      f:"P\u2081 + \u00BD\u03C1v\u2081\u00B2 = P\u2080" },
+    throat: { k:"P\u2082", v:function(){ return kPa(pressureAt(TAPS[1])); },
+      t:"The narrow section. The same volume per second squeezes through less area, so the fluid must speed up \u2014 and the pressure drops by exactly as much.",
+      f:"P\u2082 = P\u2081 \u2212 \u00BD\u03C1(v\u2082\u00B2 \u2212 v\u2081\u00B2)" },
+    outlet: { k:"P\u2081", v:function(){ return kPa(pressureAt(TAPS[2])); },
+      t:"Back to full bore, so the speed drops and the pressure returns to the inlet value. Nothing was created or lost, only traded.",
+      f:"A\u2083 = A\u2081 \u21D2 P\u2083 = P\u2081" },
+    pipe: { k:"Q", v:function(){ return S.Q.toFixed(1) + " L/s"; },
+      t:"One continuous stream. Every cross-section carries the same volume flow \u2014 that is the continuity equation.",
+      f:"Q = A\u00B7v = const" },
+    s1: { k:"SECTION 1", v:function(){ return SOL.v1.toFixed(2) + " m/s"; },
+      t:"Area, speed and radius at the wide end. These are the before numbers.",
+      f:"A\u2081 = \u03C0r\u2081\u00B2" },
+    s2: { k:"SECTION 2", v:function(){ return SOL.v2.toFixed(2) + " m/s"; },
+      t:"The throat: smallest area, highest speed, lowest pressure. This is where Bernoulli shows up.",
+      f:"A\u2082 = \u03C0r\u2082\u00B2" },
+    s3: { k:"\u0394P", v:function(){ return (SOL.dP / 1000).toFixed(2) + " kPa"; },
+      t:"The pressure the fluid gave up in order to speed up. Mass flow is identical in and out \u2014 nothing leaks.",
+      f:"\u0394P = \u00BD\u03C1(v\u2082\u00B2 \u2212 v\u2081\u00B2)" },
+    plot: { k:"PRESSURE", v:function(){ return kPa(SOL.P2); },
+      t:"Height is pressure. The dip under the throat is Bernoulli's equation drawn out along the pipe.",
+      f:"P(s) = P\u2080 \u2212 \u00BD\u03C1v(s)\u00B2" },
+    handle: { k:"r\u2082", v:function(){ return S.r2cm.toFixed(2) + " cm"; },
+      t:"Drag to resize the throat. Area goes as r\u00B2, so a small change in radius moves the speed a lot.",
+      f:"A\u2082 = \u03C0r\u2082\u00B2" }
+  },
+  wing: {
+    wing: { k:"AEROFOIL", v:function(){ return "C_L " + WSOL.CL.toFixed(2); },
+      t:"NACA 2412 pitched into the stream. Air crossing the curved top has further to travel, so it arrives faster than the air underneath.",
+      f:function(){ return "C_L = " + WSOL.CL.toFixed(2) + " at \u03B1 = " + S.wa.toFixed(1) + "\u00B0"; } },
+    lift: { k:"LIFT", v:function(){ return (WSOL.L / 1000).toFixed(1) + " kN"; },
+      t:"That pressure difference, summed over the whole surface, acts perpendicular to the free stream. This arrow is the sum.",
+      f:function(){ return "L = q\u00B7S\u00B7C_L = " + (WSOL.q / 1000).toFixed(2) + " \u00D7 " + WING_S.toFixed(0) + " \u00D7 " + WSOL.CL.toFixed(2); } },
+    w1: { k:"AIR", v:function(){ return S.wrho.toFixed(3) + " kg/m\u00B3"; },
+      t:"Freestream density and speed. Together they set the dynamic pressure, and every pressure force on the wing scales with it.",
+      f:function(){ return "q = \u00BD\u03C1v\u00B2 = " + (WSOL.q / 1000).toFixed(2) + " kPa"; } },
+    w2: { k:"ATTITUDE", v:function(){ return "\u03B1 " + S.wa.toFixed(1) + "\u00B0"; },
+      t:"Angle of attack decides how hard the wing works. Push it too far and the flow separates: lift collapses, and that is a stall.",
+      f:function(){ return "c_l = " + WSOL.cl.toFixed(2) + "   \u00B7   C_L = " + WSOL.CL.toFixed(2); } },
+    w3: { k:"FORCES", v:function(){ return "L/D " + WSOL.ld.toFixed(0); },
+      t:"Lift, drag and their ratio. L/D decides whether an aircraft climbs cheaply or burns fuel just to stay up.",
+      f:function(){ return "L " + (WSOL.L / 1000).toFixed(1) + " kN   \u00B7   D " + (WSOL.D / 1000).toFixed(2) + " kN"; } },
+    cplot: { k:"C_p", v:function(){ var m = 0, i, c; for (i = 1; i <= 60; i++){ c = cpAt(i / 60)[0]; if (c < m) m = c; } return "min " + m.toFixed(1); },
+      t:"Pressure coefficient along the chord. The gap between the two curves is the lift, summed from leading to trailing edge.",
+      f:"C_p = (P \u2212 P\u221E) / q" },
+    leg: { k:"SPEED", v:function(){ return S.wv.toFixed(1) + " m/s"; },
+      t:"Streamline colour is local speed. Warm means fast, and by Bernoulli fast means low pressure \u2014 the suction on top.",
+      f:"P + \u00BD\u03C1v\u00B2 = P\u2080" }
+  },
+  torr: {
+    tank: { k:"THE TANK", v:function(){ return "y " + TOR.lv.toFixed(2) + " m"; },
+      t:"A tank wide enough that the surface barely moves. That is the trick: surface speed is taken as zero, so its kinetic term drops out.",
+      f:"P\u2080 + \u03C1g\u00B7y = const" },
+    surf: { k:"FREE SURFACE", v:function(){ return TOR.lv.toFixed(2) + " m"; },
+      t:"Open to the air, so it sits at exactly the same pressure as the jet leaving the hole. Pressure cancels end to end.",
+      f:"P_surface = P_hole = P_atm" },
+    hole: { k:"HOLE  d", v:function(){ return S.hd.toFixed(1) + " mm"; },
+      t:"A sharp-edged hole. Diameter never changes the exit speed \u2014 only how much water comes out per second.",
+      f:function(){ return "A = \u03C0d\u00B2/4 = " + (TOR.A * 1e6).toFixed(1) + " mm\u00B2"; } },
+    jet: { k:"JET  v", v:function(){ return TOR.v.toFixed(2) + " m/s"; },
+      t:"It leaves horizontally and then falls like any thrown object: constant horizontal speed, constant downward acceleration.",
+      f:function(){ return "x = v\u00B7t,  t = \u221A(2y\u2080/g) = " + TOR.t.toFixed(2) + " s"; } },
+    h: { k:"DEPTH  h", v:function(){ return TOR.h.toFixed(2) + " m"; },
+      t:"Surface to hole. Quadruple the depth and the speed only doubles \u2014 that square root is the whole character of Torricelli.",
+      f:function(){ return "v = \u221A(2gh) = \u221A(2 \u00D7 9.81 \u00D7 " + TOR.h.toFixed(2) + ")"; } },
+    t1: { k:"DEPTH", v:function(){ return "h " + TOR.h.toFixed(2) + " m"; },
+      t:"Head above the hole, the speed it produces, and the area of the jet. Speed depends on depth alone.",
+      f:function(){ return "v = \u221A(2gh) = " + TOR.v.toFixed(2) + " m/s"; } },
+    t2: { k:"FLOW", v:function(){ return (TOR.Q * 1000).toFixed(2) + " L/s"; },
+      t:"Volume per second through the hole. A real tank delivers less, because the jet necks down and friction eats some of the head.",
+      f:function(){ return "Q = A\u00B7v = " + (TOR.A * 1e6).toFixed(1) + " mm\u00B2 \u00D7 " + TOR.v.toFixed(2); } },
+    t3: { k:"RANGE", v:function(){ return TOR.x.toFixed(2) + " m"; },
+      t:"Where the jet lands, the widest range this tank allows, and the fall time. Range peaks with the hole halfway down.",
+      f:function(){ return "x = 2\u221A(h\u00B7y\u2080) = " + TOR.x.toFixed(2) + " m   \u00B7   x_max = " + TOR.xmax.toFixed(2) + " m"; } },
+    tplot: { k:"RANGE CURVE", v:function(){ return TOR.xmax.toFixed(2) + " m"; },
+      t:"Range against hole depth. The curve peaks at y\u2080 = y/2, where the jet lands exactly one tank-height away.",
+      f:"x(y\u2080) = 2\u221A((y \u2212 y\u2080)\u00B7y\u2080)" }
+  }
+};
+
+function tipFill(id){
+  var set = TIPS[S.tab], d = set && set[id];
+  if (!d){ tipHide(); return false; }
+  tipEl.innerHTML = '<div class="th"><b>' + d.k + '</b><span>' + d.v() + '</span></div>' +
+                    '<div class="tt">' + d.t + '</div>' +
+                    '<div class="tf">' + (typeof d.f === "function" ? d.f() : d.f) + '</div>';
+  tipEl.classList.add("on");
+  return true;
+}
+
+function tipPlace(px, py){
+  var w = tipEl.offsetWidth || 252, h = tipEl.offsetHeight || 92;
+  var x = px + 16, y = py - h - 12;
+  if (x + w > W - 8) x = px - w - 16;
+  if (x < 8) x = 8;
+  if (y < 8) y = py + 20;
+  if (y + h > H - 8) y = Math.max(8, H - h - 8);
+  tipEl.style.left = Math.round(x) + "px";
+  tipEl.style.top  = Math.round(y) + "px";
+}
+
+function tipHide(){
+  tipOn = null;
+  if (tipEl) tipEl.classList.remove("on");
+}
+
+/* ---- hover maps for tabs 2 and 3. Their geometry is a pure function
+   of the layout globals and the current solution, so the boxes are
+   rebuilt once per paint instead of being pushed from inside the
+   drawing code. ---- */
+function wingHits(){
+  if (!WSOL) return;
+  var sc = Math.min(G.L * 0.46, 440);
+  WING.sc = sc; WING.cx = W / 2; WING.cy = G.cy;
+  var lq = wingMap(0.25, 0), lSgn = WSOL.L >= 0 ? -1 : 1;
+  var lLen = clamp(Math.abs(WSOL.L) / 1000 * 15, 16, 110), lTip = lq[1] + lSgn * lLen;
+
+  hit(G.x0 - 8, G.stY - 13, 216, 58, "w1");
+  hit(G.x0 + G.L * 0.5 - 108, G.stY - 13, 216, 58, "w2");
+  hit(G.x0 + G.L - 208, G.stY - 13, 216, 58, "w3");
+  hit(G.x0, G.stY - 62, 146, 22, "leg");
+  hit(WING.cx - 0.32 * sc, WING.cy - 0.17 * sc, 1.06 * sc, 0.32 * sc, "wing");
+  hit(lq[0] - 12, Math.min(lq[1], lTip) - 8, 106, Math.abs(lTip - lq[1]) + 34, "lift");
+  if (G.showG) hit(G.x0, G.plotTop - 10, G.L, G.plotBot - G.plotTop + 28, "cplot");
+}
+
+function torrHits(){
+  if (!TOR) return;
+  var g = torGeom();
+  var surfY = g.floorY - TOR.lv * g.pyM;
+  var holeY = g.floorY - TOR.hy * g.pyM;
+  var landX = g.tankX1 + TOR.v * TOR.t * g.pxM;
+
+  hit(G.x0 - 8, G.stY - 13, 216, 58, "t1");
+  hit(G.x0 + G.L * 0.5 - 108, G.stY - 13, 216, 58, "t2");
+  hit(G.x0 + G.L - 208, G.stY - 13, 216, 58, "t3");
+  hit(g.tankX0 - 8, g.tankTop - 10, (g.tankX1 - g.tankX0) + 16, g.floorY - g.tankTop + 22, "tank");
+  hit(g.tankX0, surfY - 10, g.tankX1 - g.tankX0, 14, "surf");
+  hit(g.tankX0 + 6, Math.min(surfY, holeY) - 4, 26, Math.abs(holeY - surfY) + 8, "h");
+  hit(g.tankX1, holeY - 12, Math.max(70, landX - g.tankX1 + 26), g.floorY - holeY + 26, "jet");
+  hit(g.tankX1 - 9, holeY - 9, 18, 18, "hole");
+  if (G.showG) hit(G.x0, G.plotTop - 10, G.L, G.plotBot - G.plotTop + 28, "tplot");
+}
+
+/* ---- fullscreen: the canvas alone, chrome and strip left behind ---- */
+var fsBtn = null, stageEl = null;
+
+function fsActive(){
+  return document.fullscreenElement === stageEl || document.webkitFullscreenElement === stageEl;
+}
+function fsSync(){
+  if (fsBtn) fsBtn.classList.toggle("on", !!fsActive());
+  cv.style.height = "";
+  requestAnimationFrame(function(){ requestAnimationFrame(fit); });
+}
+function fsToggle(){
+  if (!stageEl) return;
+  if (!fsActive()){
+    var rq = stageEl.requestFullscreen || stageEl.webkitRequestFullscreen;
+    if (rq){ var pr = rq.call(stageEl); if (pr && pr.catch) pr.catch(function(){}); }
+  } else {
+    var ex = document.exitFullscreen || document.webkitExitFullscreen;
+    if (ex) ex.call(document);
+  }
+}
+function fsInit(){
+  stageEl = document.getElementById("stage");
+  fsBtn = document.getElementById("fsb");
+  if (!stageEl || !fsBtn) return;
+  fsBtn.addEventListener("click", function(e){ e.preventDefault(); fsToggle(); });
+  document.addEventListener("fullscreenchange", fsSync);
+  document.addEventListener("webkitfullscreenchange", fsSync);
+  document.addEventListener("keydown", function(e){
+    var t = e.target && e.target.tagName;
+    if (t === "INPUT" || t === "TEXTAREA") return;
+    if (e.key === "f" || e.key === "F") fsToggle();
+  });
+}
+fsInit();
+
+/* ---- the strip: one plain sentence, then the equation with the
+   current numbers already substituted into it ---- */
+function updateNote(){
+  var w = document.getElementById("n-why"), f = document.getElementById("n-form");
+  if (!w || !f || !SOL) return;
+  if (S.tab === "venturi"){
+    w.textContent = "The pipe narrows, the fluid speeds up, and the pressure falls. The same volume passes every section \u2014 only speed and pressure trade.";
+    var e1 = 0.5 * S.rho * SOL.v1 * SOL.v1, e2 = 0.5 * S.rho * SOL.v2 * SOL.v2;
+    f.innerHTML = "\u00BD\u03C1v\u2081\u00B2 + P\u2081 = " + (e1 / 1000).toFixed(1) + " + " + (SOL.P1 / 1000).toFixed(1) +
+      " = <b>" + ((e1 + SOL.P1) / 1000).toFixed(1) + " kPa</b>" +
+      "   \u00B7   \u00BD\u03C1v\u2082\u00B2 + P\u2082 = " + (e2 / 1000).toFixed(1) + " + " + (SOL.P2 / 1000).toFixed(1) +
+      " = <b>" + ((e2 + SOL.P2) / 1000).toFixed(1) + " kPa</b>" +
+      "   \u00B7   Q = A\u2082v\u2082 = <b>" + (SOL.A2 * SOL.v2 * 1000).toFixed(1) + " L/s</b>";
+  } else if (S.tab === "wing"){
+    w.textContent = "Air over the curved top runs faster than under the flat bottom. Faster air means lower pressure, and that pressure difference pushes the wing up.";
+    f.innerHTML = "L = q\u00B7S\u00B7C_L = " + (WSOL.q / 1000).toFixed(2) + " kPa \u00D7 " + WING_S.toFixed(0) + " m\u00B2 \u00D7 " +
+      WSOL.CL.toFixed(2) + " = <b>" + (WSOL.L / 1000).toFixed(1) + " kN</b>" +
+      "   \u00B7   q = \u00BD\u03C1v\u00B2   \u00B7   C_L = " + WSOL.CL.toFixed(2) + " at \u03B1 = " + S.wa.toFixed(1) + "\u00B0";
+  } else {
+    w.textContent = "Both the surface and the hole are open to the air, so pressure cancels and the depth alone sets the speed. The water leaves level and falls like a thrown ball.";
+    f.innerHTML = "v = \u221A(2gh) = \u221A(2 \u00D7 9.81 \u00D7 " + TOR.h.toFixed(2) + ") = <b>" + TOR.v.toFixed(2) + " m/s</b>" +
+      "   \u00B7   x = 2\u221A(h\u00B7y\u2080) = 2\u221A(" + TOR.h.toFixed(2) + " \u00D7 " + TOR.hy.toFixed(2) + ") = <b>" + TOR.x.toFixed(2) + " m</b>" +
+      "   \u00B7   Q = " + (TOR.Q * 1000).toFixed(2) + " L/s";
+  }
+  /* the strip grows when the text lands, so the canvas has to be
+     remeasured or its bottom edge gets clipped by the stage */
+  var nh = document.getElementById("note").offsetHeight;
+  if (nh !== noteH){ noteH = nh; fit(); }
 }
 
 /* ============================================================
@@ -1728,6 +2022,7 @@ function frame(now){
   last = now;
   spanShown += (spanTarget - spanShown) * (1 - Math.exp(-dt * 14));
 
+  if (noteDirty){ noteDirty = false; updateNote(); if (tipOn) tipFill(tipOn); }
   if (W > 0 && H > 0){
     if (S.tab === "venturi"){
       if (!S.paused) stepParticles(dt);
@@ -1755,6 +2050,7 @@ readColours();
 fit();
 WSOL = solveWing();
 TOR = solveTorr();
+tipEl = document.getElementById("tip");
 syncInputs();
 refreshNumbers();
 spanShown = spanTarget;
